@@ -6,8 +6,6 @@
 #include <pmm.h>
 #include <assert.h>
 
-
-#if 0
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
@@ -21,6 +19,5 @@ static int (*syscalls[])(uint64_t arg[]) = {
 };
 
 #define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
-#endif
 
 //lab5 function1 YOUR CODE
