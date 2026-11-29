@@ -363,15 +363,14 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
         // all valid entries in level 0 page directory,
         // then try to free this level 0 page directory
         // and update level 1 entry
-        if (pde1 & PTE_V)
+        if ((pde1 & PTE_V) && !pde_is_leaf(pde1))
         {
             pd0 = page2kva(pde2page(pde1));
             // try to free all page tables
-            free_pd0 = 1;
             do
             {
                 pde0 = pd0[PDX0(d0start)];
-                if (pde0 & PTE_V)
+                if ((pde0 & PTE_V) && !pde_is_leaf(pde0))
                 {
                     pt = page2kva(pde2page(pde0));
                     // try to free page table
@@ -385,19 +384,28 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
                     // free it only when all entry are already invalid
                     if (free_pt)
                     {
-                        free_page(pde2page(pde0));
                         pd0[PDX0(d0start)] = 0;
+                        flush_tlb();
+                        free_page(pde2page(pde0));
                     }
                 }
-                else
-                    free_pd0 = 0;
                 d0start += PTSIZE;
             } while (d0start != 0 && d0start < d1start + PDSIZE && d0start < end);
             // free level 0 page directory only when all pde0s in it are already invalid
+            free_pd0 = 1;
+            for (size_t i = 0; i < NPDEENTRY; i++)
+            {
+                if (pd0[i] & PTE_V)
+                {
+                    free_pd0 = 0;
+                    break;
+                }
+            }
             if (free_pd0)
             {
-                free_page(pde2page(pde1));
                 pgdir[PDX1(d1start)] = 0;
+                flush_tlb();
+                free_page(pde2page(pde1));
             }
         }
         d1start += PDSIZE;
@@ -578,6 +586,28 @@ static void check_pgdir(void)
     assert(boot_pgdir_va[0] == 0 && nr_free_pages() == 1);
     assert(page_ref(reserved) == 0);
     free_pages(reserved, nr_free_store - 1);
+    assert(nr_free_store == nr_free_pages());
+
+    const uintptr_t first_va = USERBASE;
+    const uintptr_t sibling_va = first_va + PTSIZE;
+    const uint32_t perm = PTE_U | PTE_R | PTE_W;
+    struct Page *first = pgdir_alloc_page(boot_pgdir_va, first_va, perm);
+    struct Page *sibling = pgdir_alloc_page(boot_pgdir_va, sibling_va, perm);
+    assert(first != NULL && sibling != NULL);
+    assert(PDX1(first_va) == PDX1(sibling_va));
+
+    exit_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    assert(get_page(boot_pgdir_va, first_va, NULL) == first);
+    assert(get_page(boot_pgdir_va, sibling_va, NULL) == sibling);
+
+    unmap_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    exit_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    assert(get_pte(boot_pgdir_va, first_va, 0) == NULL);
+    assert(get_page(boot_pgdir_va, sibling_va, NULL) == sibling);
+
+    unmap_range(boot_pgdir_va, sibling_va, sibling_va + PGSIZE);
+    exit_range(boot_pgdir_va, first_va, sibling_va + PGSIZE);
+    assert(boot_pgdir_va[PDX1(first_va)] == 0);
     assert(nr_free_store == nr_free_pages());
 
     cprintf("check_pgdir() succeeded!\n");
