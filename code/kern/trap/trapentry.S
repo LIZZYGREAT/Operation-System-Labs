@@ -70,8 +70,16 @@ _save_context:
     #lab3：填写你在lab3中实现的代码，并进行修改补充
     LOAD t0, 32*REGBYTES(sp)
     LOAD t1, 33*REGBYTES(sp)
+    andi t0, t0, ~SSTATUS_SIE
     csrw sstatus, t0
     csrw sepc, t1
+    andi t2, t0, SSTATUS_SPP
+    bnez t2, 1f
+    addi t2, sp, 36*REGBYTES
+    csrw sscratch, t2
+    j 2f
+1:  csrw sscratch, zero
+2:
 
     LOAD x1, 1*REGBYTES(sp)
     LOAD x3, 3*REGBYTES(sp)
@@ -123,6 +131,7 @@ __trapret:
  
     .globl forkrets
 forkrets:
+    csrci sstatus, SSTATUS_SIE
     # set stack to this new process's trapframe
     move sp, a0
     j __trapret
