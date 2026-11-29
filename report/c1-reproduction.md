@@ -1,34 +1,38 @@
 # Lab5 C1 复现记录
 
-## 历史回填与提交
+## 历史实验回填
 
-从 `work/lab5/yuhang/refill` 的 `8f371b7` 开始，复用 Lab2、Lab3、Lab4 的已验证实现以及旧 C1 分支的适配。回填前在干净副本构建，首先遇到 `default_pmm.c` 的 `free_list`、`nr_free` 未声明，同时编译器报告 `page_init` 和 trap 处理函数的隐式声明。旧 C1 的 `0f31b87` 在同一工具链下通过干净构建和三档内存启动，作为对照。
+以 Lab5 模板 `8f371b7` 为起点，将 Lab2 的物理页管理、Lab3 的中断与异常处理、Lab4 的页表和内核线程移植到 Lab5。回填前的干净构建在 `default_pmm.c` 报出 `free_list` 和 `nr_free` 未声明，`page_init` 和 trap 处理函数也缺少定义。下表记录 9 处模板标记对应的实验来源和回填提交。
 
-| 模板标记 | 历史来源 | 本次提交 | 回填与适配 |
+| 模板标记 | 实验来源 | 回填提交 | Lab5 适配 |
 | --- | --- | --- | --- |
-| Lab2 · `default_pmm.c` | `ba88bea`、`3e157e1` | `d761912` | 恢复 first-fit 分配、拆分、合并和管理器注册。按 Lab5 头文件导出 `free_area`，沿用模板自检。 |
-| Lab2 · `pmm.c` | `ba88bea`、`3e157e1` | `d761912` | 从 DTB 获取物理内存，按 Lab5 的直接映射范围计算上界，预留内核和页描述符，再注册空闲页。 |
-| Lab3 · `trap.c` | `007a2b9`、`95c0dd2` | `bd71b04` | 恢复中断分派和时钟重设。S 态断点和非法指令按指令宽度推进 `epc`。U 态的这两类异常交给退出路径。 |
-| Lab3 · `trapentry.S` 的 `RESTORE_ALL` | `007a2b9`、`95c0dd2` | `bd71b04`、`ae02ca9` | 恢复 `sstatus`、`sepc` 和通用寄存器，并根据返回特权级维护 `sscratch`。 |
-| Lab3 · `trapentry.S` 的 `__alltraps` | `007a2b9`、`95c0dd2` | `bd71b04` | 将保存后的 `sp` 作为 `struct trapframe *` 传给 `trap()`。 |
-| Lab4 · `pmm.c` | `ea846f5`、`cf0a17b`、`a955896` | `43cbf60` | 恢复 4 KiB 页映射插入和删除。拒绝把大页当作下一级页表，建立符合 Sv39 的非叶子项，在第二级分配失败时回滚，并检查实际内存范围的内核直接映射。 |
-| Lab4 · `proc.c` | `ea846f5`、`cf0a17b`、`7f85533` | `43cbf60` | 恢复内核线程、PCB、内核栈和 idle/init 初始化。采用有界进程名复制，并通过 Lab5 的 `set_links` 维护全局链及父子链。 |
-| Lab4 · `switch.S` | `ea846f5`、`cf0a17b` | `43cbf60` | 恢复 `ra`、`sp`、`s0–s11` 的上下文切换。 |
-| Lab4 · `sched.c` | `ea846f5`、`cf0a17b` | `43cbf60` | 恢复轮转选择可运行进程的逻辑，复用模板的 `wakeup_proc`。 |
+| Lab2 · `default_pmm.c` | Lab2 `ba88bea` | `d761912` | 恢复 first-fit 分配、拆分、合并和管理器注册，按 Lab5 头文件导出 `free_area`。 |
+| Lab2 · `pmm.c` | Lab2 `ba88bea` | `d761912` | 从 DTB 获取物理内存，按 Lab5 的直接映射范围计算上界，预留内核和页描述符后注册空闲页。 |
+| Lab3 · `trap.c` | Lab3 `007a2b9` | `bd71b04` | 恢复中断分派和时钟重设。S 态断点和非法指令按指令宽度推进 `epc`，U 态的这两类异常交给退出路径。 |
+| Lab3 · `trapentry.S` 的 `RESTORE_ALL` | Lab3 `007a2b9` | `bd71b04`、`ae02ca9` | 恢复 `sstatus`、`sepc` 和通用寄存器，按返回特权级维护 `sscratch`。 |
+| Lab3 · `trapentry.S` 的 `__alltraps` | Lab3 `007a2b9` | `bd71b04` | 将保存后的 `sp` 作为 `struct trapframe *` 传给 `trap()`。 |
+| Lab4 · `pmm.c` | Lab4 `ea846f5` | `43cbf60` | 恢复 4 KiB 映射的插入和删除，按 Sv39 格式创建非叶子项，保护大页映射并在页表分配失败时回滚。 |
+| Lab4 · `proc.c` | Lab4 `ea846f5` | `43cbf60` | 恢复 PCB、内核栈及 idle/init 初始化。有界复制进程名，使用 Lab5 的 `set_links` 维护全局链和父子链。 |
+| Lab4 · `switch.S` | Lab4 `ea846f5` | `43cbf60` | 保存和恢复 `ra`、`sp` 和 `s0–s11`。 |
+| Lab4 · `sched.c` | Lab4 `ea846f5` | `43cbf60` | 恢复可运行进程的轮转调度，使用模板的 `wakeup_proc`。 |
 
-`ae02ca9` 延续旧 C1 的 `9d9c61b` 和 `6273bdf`。返回 S 态时 `sscratch=0`。返回 U 态时，`sscratch` 保存陷阱帧末端的内核栈顶，供 `SAVE_ALL` 在下次陷入时换栈。`forkrets` 在换栈前关闭当前 SIE，`RESTORE_ALL` 在写入 `sscratch` 前也确保 SIE 为 0，最后恢复目标 `sp` 并由 `sret` 按 SPIE 恢复中断状态。
+Lab5 增加了用户栈，因此 `RESTORE_ALL` 需要按陷阱帧中的 SPP 选择返回路径。返回 S 态时将 `sscratch` 清零。返回 U 态时写入陷阱帧末端的内核栈顶，供 `SAVE_ALL` 在下一次陷入时换栈。`forkrets` 在换栈前关闭当前 SIE，`RESTORE_ALL` 写入 `sscratch` 前屏蔽帧中的 SIE。最后恢复目标 `sp`，由 `sret` 按 SPIE 恢复中断状态。这部分实现见 `ae02ca9`。
 
-`bf84a58` 给模板 syscall 分发表和计数宏加了编译隔离。表项引用 C2 才会定义的处理器，C2 接通分发时移除 `#if 0`。逐提交对比确认原有注释文本和顺序均保留，唯一新增的一行紧接着 `trap()` 的 `iret` 说明，注明 RISC-V 使用 `sret`。9 处历史标记均保留在原来的代码位置，`git diff --check 8f371b7..bf84a58` 通过。
+交接复查发现，`exit_range()` 回收一段用户地址的空页表时，可能一并释放仍挂接其他页表的上级目录。QEMU 探针在同一上级目录的两个下级页表各映射一页。解除首段映射并回收后，第二页的映射也无法查到。`e34c7a6` 在释放范围内的空页表后检查整个上级目录，清除非叶子项并刷新 TLB 后才归还页表页。启动自检覆盖仍有有效映射、部分回收和跨空槽回收，并断言空闲页计数恢复。
+
+逐项核对了模板中的 9 处历史标记和原有注释。`trap()` 的返回指令说明后补充了一行，注明 RISC-V 使用 `sret`。
 
 ## 干净构建与启动
 
-使用 SiFive RISC-V GCC 10.2.0、QEMU 4.1.1、QEMU 默认 OpenSBI 0.4 和 SiFive GDB 10.1。以下 Bash 命令从仓库根目录执行，日志留在临时目录。
+使用 SiFive RISC-V GCC 10.2.0、QEMU 4.1.1、QEMU 默认 OpenSBI 0.4 和 SiFive GDB 10.1。以下 Bash 命令从仓库根目录执行，从 C1 验证版本 `e34c7a6` 导出代码，日志留在临时目录。
+
+交给 C2 的版本 `4f33b31` 已启用 syscall 分发表。在干净副本运行 `make -k -j4`，退出码为 2，编译器报告 9 个尚未声明的处理器。它们分别是 `sys_exit`、`sys_fork`、`sys_wait`、`sys_exec`、`sys_yield`、`sys_kill`、`sys_getpid`、`sys_putc` 和 `sys_pgdir`。交接分支的构建需等 C2 接入这些处理器。
 
 ```bash
 set -e -o pipefail
 c1_repro=$(mktemp -d /tmp/lab5-c1.XXXXXX)
 printf 'C1 logs: %s\n' "$c1_repro"
-git archive --format=tar bf84a58 code | tar -xf - -C "$c1_repro"
+git archive --format=tar e34c7a6 code | tar -xf - -C "$c1_repro"
 cd "$c1_repro/code"
 
 make -j4 > ../build-clean.log 2>&1
@@ -61,7 +65,7 @@ rg -F 'this initproc, pid = 1' ../make-qemu.log
 | 128 MiB | `0x88000000` | `0x88000000` | 31574 | 自检通过，调度到 PID 1 |
 | 256 MiB | `0x90000000` | `0x88000000` | 31574 | 自检通过，调度到 PID 1 |
 
-256 MiB 配置的内存管理上界受 Lab5 `KERNTOP` 限制。页表自检覆盖大页保护、更新同页权限时引用计数不变、分配失败回滚和 4 KiB 页的别名读写。进程初始化断言可通过 PID 找到 init，且 idle 与 init 的父子关系正确。三次 QEMU 启动和 `make qemu` 均以 0 退出。128 MiB 的关键串口输出如下。
+256 MiB 配置的内存管理上界受 Lab5 `KERNTOP` 限制。页表自检覆盖大页保护、同页权限更新的引用计数、分配失败回滚、局部页表回收和 4 KiB 页的别名读写。进程初始化断言可通过 PID 找到 init，且 idle 与 init 的父子关系正确。三次 QEMU 启动和 `make qemu` 均以 0 退出。128 MiB 的关键串口输出如下。
 
 ```text
 Page descriptors: PA [0x00000000802aa000, 0x00000000804aa000)
@@ -77,7 +81,7 @@ this initproc, pid = 1, name = "init"
     process exit!!.
 ```
 
-PID 1 的内核线程正常返回后进入历史 `do_exit` 占位并关机。用户地址空间复制、ELF 加载、等待回收、syscall 分发及全量 `make grade` 属于 A、B、C2 合入后的联调。
+PID 1 的内核线程返回后经 C1 基线的 `do_exit` 结束本次启动。用户地址空间复制、ELF 加载、等待回收、syscall 分发及全量 `make grade` 属于 A、B、C2 合入后的联调。
 
 ## S 态与 U 态异常返回
 
@@ -252,8 +256,8 @@ done
 | 观测点 | 实测结果 |
 | --- | --- |
 | S 态内核线程入口 | `sstatus=0x8000000000046002`，SIE 为 1，`sscratch=0`。 |
-| S 态压缩断点 | `cause=3`，PC 从 `0xffffffffc02039d6` 前进 2 字节，`sp=0xffffffffc04affe0`。返回前 `SPP=1`、`sscratch=0`。 |
-| S 态非法指令 | `cause=2`，PC 从 `0xffffffffc02039d8` 前进 4 字节，恢复同一个内核栈。 |
+| S 态压缩断点 | `cause=3`，PC 从 `0xffffffffc0203f98` 前进 2 字节，`sp=0xffffffffc04affe0`。返回前 `SPP=1`、`sscratch=0`。 |
+| S 态非法指令 | `cause=2`，PC 从 `0xffffffffc0203f9a` 前进 4 字节，恢复同一个内核栈。 |
 | `forkrets` 直接进入 U 态 | 入口 SIE 为 1，执行首条指令后 SIE 为 0，`sp` 未变。`sret` 前 `SPP=0`、`SIE=0`、`SPIE=1`，`sscratch=0xffffffffc02ab6c0` 等于探针内核栈顶。 |
 | U 态时钟中断与返回 | `cause=0x8000000000000005`，陷进内核后帧地址为 `0xffffffffc02ab5a0`，原用户 `sp=0x80000000`，`sscratch=0`。处理后 `ticks` 从 0 增至 1，`sret` 恢复 `pc=0x800000`、`sp=0x80000000`、`t0=0x13579bdf` 和 `s1=0x2468ace0`。 |
 
