@@ -89,6 +89,64 @@ size_t nr_free_pages(void)
 
 //lab2 请补充你在lab2中的代码
 
+static void page_init(void) {
+    extern char end[];
+    uint64_t memory_base = get_memory_base();
+    uint64_t memory_size = get_memory_size();
+
+    va_pa_offset = PHYSICAL_MEMORY_OFFSET;
+    if (memory_base == 0 || memory_size == 0 ||
+        memory_size > (uint64_t)-1 - memory_base) {
+        panic("page_init: invalid DTB memory range");
+    }
+    uint64_t memory_end = memory_base + memory_size;
+    cprintf("Physical memory from DTB: [0x%016lx, 0x%016lx)\n",
+            memory_base, memory_end);
+
+    uintptr_t kernel_end = PADDR(end);
+    if (memory_base > (KERNBASE - PHYSICAL_MEMORY_OFFSET) ||
+        kernel_end < (KERNBASE - PHYSICAL_MEMORY_OFFSET) || kernel_end > memory_end ||
+        kernel_end > (KERNTOP - PHYSICAL_MEMORY_OFFSET)) {
+        panic("page_init: memory range does not contain the kernel");
+    }
+    uintptr_t managed_end = ROUNDDOWN(
+        memory_end < (KERNTOP - PHYSICAL_MEMORY_OFFSET) ? memory_end : (KERNTOP - PHYSICAL_MEMORY_OFFSET),
+        PGSIZE);
+    if (managed_end <= (KERNBASE - PHYSICAL_MEMORY_OFFSET)) {
+        panic("page_init: no manageable memory");
+    }
+    npage = PPN(managed_end);
+    size_t page_count = npage - nbase;
+    uintptr_t descriptors_pa = ROUNDUP(kernel_end, PGSIZE);
+
+    if (descriptors_pa > managed_end ||
+        page_count > (managed_end - descriptors_pa) / sizeof(struct Page)) {
+        panic("page_init: insufficient memory for Page descriptors");
+    }
+    uintptr_t descriptors_end = descriptors_pa + page_count * sizeof(struct Page);
+    uintptr_t free_begin = ROUNDUP(descriptors_end, PGSIZE);
+    pages = (struct Page *)(descriptors_pa + va_pa_offset);
+    for (size_t i = 0; i < page_count; i++) {
+        pages[i].flags = 0;
+        SetPageReserved(&pages[i]);
+        set_page_ref(&pages[i], 0);
+        pages[i].property = 0;
+        list_init(&pages[i].page_link);
+    }
+
+    cprintf("Managed physical memory end: 0x%016lx\n", managed_end);
+    cprintf("Page descriptors: PA [0x%016lx, 0x%016lx)\n",
+            descriptors_pa, descriptors_end);
+    if (free_begin < managed_end) {
+        size_t free_count = (managed_end - free_begin) / PGSIZE;
+        init_memmap(pa2page(free_begin), free_count);
+        cprintf("Free physical pages: [0x%016lx, 0x%016lx), %lu pages\n",
+                free_begin, managed_end, free_count);
+    } else {
+        cprintf("page_init: no complete free physical pages to register\n");
+    }
+}
+
 // boot_map_segment - setup&enable the paging mechanism
 // parameters
 //  la:   linear address of this memory need to map (after x86 segment map)
@@ -163,6 +221,11 @@ void pmm_init(void)
     kmalloc_init();
 }
 
+static bool pde_is_leaf(pde_t entry)
+{
+    return (entry & PTE_V) && (entry & (PTE_R | PTE_W | PTE_X));
+}
+
 // get_pte - get pte and return the kernel virtual address of this pte for la
 //        - if the PT contians this pte didn't exist, alloc a page for PT
 // parameter:
@@ -172,32 +235,57 @@ void pmm_init(void)
 // return vaule: the kernel virtual address of this pte
 pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
 {
+    if (pgdir == NULL)
+    {
+        return NULL;
+    }
+
     pde_t *pdep1 = &pgdir[PDX1(la)];
+    if (pde_is_leaf(*pdep1))
+    {
+        return NULL;
+    }
+
+    struct Page *new_directory = NULL;
+    pde_t *directory;
     if (!(*pdep1 & PTE_V))
     {
-        struct Page *page;
-        if (!create || (page = alloc_page()) == NULL)
+        if (!create || (new_directory = alloc_page()) == NULL)
         {
             return NULL;
         }
-        set_page_ref(page, 1);
-        uintptr_t pa = page2pa(page);
-        memset(KADDR(pa), 0, PGSIZE);
-        *pdep1 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        directory = page2kva(new_directory);
+        memset(directory, 0, PGSIZE);
+    }
+    else
+    {
+        directory = KADDR(PDE_ADDR(*pdep1));
     }
 
-    pde_t *pdep0 = &((pde_t *)KADDR(PDE_ADDR(*pdep1)))[PDX0(la)];
+    pde_t *pdep0 = &directory[PDX0(la)];
+    if (pde_is_leaf(*pdep0))
+    {
+        return NULL;
+    }
     if (!(*pdep0 & PTE_V))
     {
         struct Page *page;
         if (!create || (page = alloc_page()) == NULL)
         {
+            if (new_directory != NULL)
+            {
+                free_page(new_directory);
+            }
             return NULL;
         }
         set_page_ref(page, 1);
-        uintptr_t pa = page2pa(page);
-        memset(KADDR(pa), 0, PGSIZE);
-        *pdep0 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        memset(page2kva(page), 0, PGSIZE);
+        *pdep0 = ptd_create(page2ppn(page));
+    }
+    if (new_directory != NULL)
+    {
+        set_page_ref(new_directory, 1);
+        *pdep1 = ptd_create(page2ppn(new_directory));
     }
     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
 }
@@ -225,13 +313,13 @@ static inline void page_remove_pte(pde_t *pgdir, uintptr_t la, pte_t *ptep)
     if (*ptep & PTE_V)
     {
         struct Page *page = pte2page(*ptep);
-        page_ref_dec(page);
-        if (page_ref(page) == 0)
+        assert(page_ref(page) > 0);
+        *ptep = 0;
+        tlb_invalidate(pgdir, la);
+        if (page_ref_dec(page) == 0)
         {
             free_page(page);
         }
-        *ptep = 0;
-        tlb_invalidate(pgdir, la);
     }
 }
 
@@ -275,15 +363,14 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
         // all valid entries in level 0 page directory,
         // then try to free this level 0 page directory
         // and update level 1 entry
-        if (pde1 & PTE_V)
+        if ((pde1 & PTE_V) && !pde_is_leaf(pde1))
         {
             pd0 = page2kva(pde2page(pde1));
             // try to free all page tables
-            free_pd0 = 1;
             do
             {
                 pde0 = pd0[PDX0(d0start)];
-                if (pde0 & PTE_V)
+                if ((pde0 & PTE_V) && !pde_is_leaf(pde0))
                 {
                     pt = page2kva(pde2page(pde0));
                     // try to free page table
@@ -297,19 +384,28 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
                     // free it only when all entry are already invalid
                     if (free_pt)
                     {
-                        free_page(pde2page(pde0));
                         pd0[PDX0(d0start)] = 0;
+                        flush_tlb();
+                        free_page(pde2page(pde0));
                     }
                 }
-                else
-                    free_pd0 = 0;
                 d0start += PTSIZE;
             } while (d0start != 0 && d0start < d1start + PDSIZE && d0start < end);
             // free level 0 page directory only when all pde0s in it are already invalid
+            free_pd0 = 1;
+            for (size_t i = 0; i < NPDEENTRY; i++)
+            {
+                if (pd0[i] & PTE_V)
+                {
+                    free_pd0 = 0;
+                    break;
+                }
+            }
             if (free_pd0)
             {
-                free_page(pde2page(pde1));
                 pgdir[PDX1(d1start)] = 0;
+                flush_tlb();
+                free_page(pde2page(pde1));
             }
         }
         d1start += PDSIZE;
@@ -323,12 +419,64 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 
 //lab4 请补充你在lab4中的代码
 
+int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
+{
+    if (pgdir == NULL || page == NULL)
+    {
+        return -E_INVAL;
+    }
+    ppn_t ppn = page2ppn(page);
+    pde_t pde1 = pgdir[PDX1(la)];
+    if (pde_is_leaf(pde1))
+    {
+        return -E_INVAL;
+    }
+    if (pde1 & PTE_V)
+    {
+        pde_t *directory = KADDR(PDE_ADDR(pde1));
+        if (pde_is_leaf(directory[PDX0(la)]))
+        {
+            return -E_INVAL;
+        }
+    }
+    pte_t *ptep = get_pte(pgdir, la, 1);
+    if (ptep == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    page_ref_inc(page);
+    if (*ptep & PTE_V)
+    {
+        struct Page *mapped_page = pte2page(*ptep);
+        if (mapped_page == page)
+        {
+            page_ref_dec(page);
+        }
+        else
+        {
+            page_remove_pte(pgdir, la, ptep);
+        }
+    }
+    *ptep = pte_create(ppn, perm);
+    tlb_invalidate(pgdir, la);
+    return 0;
+}
+
+void page_remove(pde_t *pgdir, uintptr_t la)
+{
+    pte_t *ptep = get_pte(pgdir, la, 0);
+    if (ptep != NULL)
+    {
+        page_remove_pte(pgdir, la, ptep);
+    }
+}
+
 
 // invalidate a TLB entry, but only if the page tables being
 // edited are the ones currently in use by the processor.
 void tlb_invalidate(pde_t *pgdir, uintptr_t la)
 {
-    asm volatile("sfence.vma %0" : : "r"(la));
+    asm volatile("sfence.vma %0" : : "r"(la) : "memory");
 }
 
 // pgdir_alloc_page - call alloc_page & page_insert functions to
@@ -377,6 +525,12 @@ static void check_pgdir(void)
 
     struct Page *p1, *p2;
     p1 = alloc_page();
+    assert(p1 != NULL);
+    pde_t kernel_pde = boot_pgdir_va[PDX1(KERNBASE)];
+    assert(get_pte(boot_pgdir_va, KERNBASE, 0) == NULL);
+    assert(page_insert(boot_pgdir_va, p1, KERNBASE, PTE_R) == -E_INVAL);
+    page_remove(boot_pgdir_va, KERNBASE);
+    assert(boot_pgdir_va[PDX1(KERNBASE)] == kernel_pde && page_ref(p1) == 0);
     assert(page_insert(boot_pgdir_va, p1, 0x0, 0) == 0);
 
     pte_t *ptep;
@@ -384,7 +538,13 @@ static void check_pgdir(void)
     assert(pte2page(*ptep) == p1);
     assert(page_ref(p1) == 1);
 
+    assert(page_insert(boot_pgdir_va, p1, 0x0, PTE_R | PTE_U) == 0);
+    assert((*ptep & (PTE_R | PTE_U)) == (PTE_R | PTE_U));
+    assert(page_ref(p1) == 1);
+
+    assert((boot_pgdir_va[0] & (PTE_U | PTE_A | PTE_D)) == 0);
     ptep = (pte_t *)KADDR(PDE_ADDR(boot_pgdir_va[0]));
+    assert((ptep[0] & (PTE_U | PTE_A | PTE_D)) == 0);
     ptep = (pte_t *)KADDR(PDE_ADDR(ptep[0])) + 1;
     assert(get_pte(boot_pgdir_va, PGSIZE, 0) == ptep);
 
@@ -393,7 +553,6 @@ static void check_pgdir(void)
     assert((ptep = get_pte(boot_pgdir_va, PGSIZE, 0)) != NULL);
     assert(*ptep & PTE_U);
     assert(*ptep & PTE_W);
-    assert(boot_pgdir_va[0] & PTE_U);
     assert(page_ref(p2) == 1);
 
     assert(page_insert(boot_pgdir_va, p1, PGSIZE, 0) == 0);
@@ -421,6 +580,36 @@ static void check_pgdir(void)
 
     assert(nr_free_store == nr_free_pages());
 
+    struct Page *reserved = alloc_pages(nr_free_store - 1);
+    assert(reserved != NULL && nr_free_pages() == 1);
+    assert(page_insert(boot_pgdir_va, reserved, 0, PTE_R) == -E_NO_MEM);
+    assert(boot_pgdir_va[0] == 0 && nr_free_pages() == 1);
+    assert(page_ref(reserved) == 0);
+    free_pages(reserved, nr_free_store - 1);
+    assert(nr_free_store == nr_free_pages());
+
+    const uintptr_t first_va = USERBASE;
+    const uintptr_t sibling_va = first_va + PTSIZE;
+    const uint32_t perm = PTE_U | PTE_R | PTE_W;
+    struct Page *first = pgdir_alloc_page(boot_pgdir_va, first_va, perm);
+    struct Page *sibling = pgdir_alloc_page(boot_pgdir_va, sibling_va, perm);
+    assert(first != NULL && sibling != NULL);
+    assert(PDX1(first_va) == PDX1(sibling_va));
+
+    exit_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    assert(get_page(boot_pgdir_va, first_va, NULL) == first);
+    assert(get_page(boot_pgdir_va, sibling_va, NULL) == sibling);
+
+    unmap_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    exit_range(boot_pgdir_va, first_va, first_va + PGSIZE);
+    assert(get_pte(boot_pgdir_va, first_va, 0) == NULL);
+    assert(get_page(boot_pgdir_va, sibling_va, NULL) == sibling);
+
+    unmap_range(boot_pgdir_va, sibling_va, sibling_va + PGSIZE);
+    exit_range(boot_pgdir_va, first_va, sibling_va + PGSIZE);
+    assert(boot_pgdir_va[PDX1(first_va)] == 0);
+    assert(nr_free_store == nr_free_pages());
+
     cprintf("check_pgdir() succeeded!\n");
 }
 
@@ -428,14 +617,29 @@ static void check_boot_pgdir(void)
 {
     size_t nr_free_store;
     pte_t *ptep;
-    int i;
-
     nr_free_store = nr_free_pages();
 
-    for (i = ROUNDDOWN(KERNBASE, PGSIZE); i < npage * PGSIZE; i += PGSIZE)
+    uintptr_t pa_begin = KERNBASE - va_pa_offset;
+    for (uintptr_t pa = pa_begin; pa < npage * PGSIZE; pa += PGSIZE)
     {
-        assert((ptep = get_pte(boot_pgdir_va, (uintptr_t)KADDR(i), 0)) != NULL);
-        assert(PTE_ADDR(*ptep) == i);
+        uintptr_t va = (uintptr_t)KADDR(pa);
+        pde_t pde1 = boot_pgdir_va[PDX1(va)];
+        assert(pde1 & PTE_V);
+        if (pde_is_leaf(pde1))
+        {
+            assert(PDE_ADDR(pde1) + (va & (PDSIZE - 1)) == pa);
+            continue;
+        }
+        pde_t *directory = KADDR(PDE_ADDR(pde1));
+        pde_t pde0 = directory[PDX0(va)];
+        assert(pde0 & PTE_V);
+        if (pde_is_leaf(pde0))
+        {
+            assert(PDE_ADDR(pde0) + (va & (PTSIZE - 1)) == pa);
+            continue;
+        }
+        ptep = get_pte(boot_pgdir_va, va, 0);
+        assert(ptep != NULL && (*ptep & PTE_V) && PTE_ADDR(*ptep) == pa);
     }
 
     assert(boot_pgdir_va[0] == 0);

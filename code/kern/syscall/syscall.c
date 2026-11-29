@@ -6,7 +6,6 @@
 #include <pmm.h>
 #include <assert.h>
 
-
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
