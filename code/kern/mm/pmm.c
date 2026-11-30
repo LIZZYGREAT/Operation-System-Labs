@@ -414,8 +414,48 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 }
 
 
-//lab5 function3 YOUR CODE 
+//lab5 function3 2412700
+//2412700
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    if (to == NULL || from == NULL || to == from || share ||
+        start % PGSIZE != 0 || end % PGSIZE != 0 || !USER_ACCESS(start, end))
+    {
+        return -E_INVAL;
+    }
 
+    for (uintptr_t va = start; va < end; va += PGSIZE)
+    {
+        pte_t *src = get_pte(from, va, 0);
+        if (src == NULL || !(*src & PTE_V))
+        {
+            continue;
+        }
+
+        uint32_t perm = *src & (PTE_U | PTE_R | PTE_W | PTE_X);
+        pte_t *dst = get_pte(to, va, 0);
+        if (!(perm & PTE_U) || !(perm & (PTE_R | PTE_X)) ||
+            ((perm & PTE_W) && !(perm & PTE_R)) ||
+            (dst != NULL && (*dst & PTE_V)))
+        {
+            return -E_INVAL;
+        }
+
+        struct Page *page = alloc_page();
+        if (page == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        memcpy(page2kva(page), page2kva(pte2page(*src)), PGSIZE);
+        int ret = page_insert(to, page, va, perm);
+        if (ret != 0)
+        {
+            free_page(page);
+            return ret;
+        }
+    }
+    return 0;
+}
 
 //lab4 请补充你在lab4中的代码
 
