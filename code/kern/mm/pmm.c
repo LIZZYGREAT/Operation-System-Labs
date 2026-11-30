@@ -418,7 +418,7 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 //2412700
 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
 {
-    if (to == NULL || from == NULL || to == from || share ||
+    if (to == NULL || from == NULL || to == from ||
         start % PGSIZE != 0 || end % PGSIZE != 0 || !USER_ACCESS(start, end))
     {
         return -E_INVAL;
@@ -432,21 +432,52 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             continue;
         }
 
-        uint32_t perm = *src & (PTE_U | PTE_R | PTE_W | PTE_X);
+        uint32_t perm = *src & (PTE_U | PTE_R | PTE_W | PTE_X | PTE_COW);
         pte_t *dst = get_pte(to, va, 0);
         if (!(perm & PTE_U) || !(perm & (PTE_R | PTE_X)) ||
             ((perm & PTE_W) && !(perm & PTE_R)) ||
+            ((perm & PTE_COW) && (!(perm & PTE_R) || (perm & PTE_W))) ||
             (dst != NULL && (*dst & PTE_V)))
         {
             return -E_INVAL;
         }
 
+        struct Page *old = pte2page(*src);
+        //2412700: Share reads; any writable mapping must fault before writing.
+        if (share)
+        {
+            bool downgrade = (perm & PTE_W) != 0;
+            if (downgrade)
+            {
+                perm = (perm & ~PTE_W) | PTE_COW;
+            }
+            bool intr_flag;
+            local_intr_save(intr_flag);
+            int ret = page_insert(to, old, va, perm);
+            if (ret == 0 && downgrade)
+            {
+                *src = (*src & ~PTE_W) | PTE_COW;
+                tlb_invalidate(from, va);
+            }
+            local_intr_restore(intr_flag);
+            if (ret != 0)
+            {
+                return ret;
+            }
+            continue;
+        }
+
+        // A private copy can restore a permission previously held by this PTE.
+        if (perm & PTE_COW)
+        {
+            perm = (perm & ~PTE_COW) | PTE_W;
+        }
         struct Page *page = alloc_page();
         if (page == NULL)
         {
             return -E_NO_MEM;
         }
-        memcpy(page2kva(page), page2kva(pte2page(*src)), PGSIZE);
+        memcpy(page2kva(page), page2kva(old), PGSIZE);
         int ret = page_insert(to, page, va, perm);
         if (ret != 0)
         {

@@ -253,14 +253,119 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
     return 1;
 }
 
-bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
+//2412700: Call with interrupts disabled; do_wait can already be in this context.
+static int cow_resolve_write_locked(struct mm_struct *mm, uintptr_t addr)
 {
-    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+    if (mm == NULL || !user_mem_check(mm, addr, 1, 1))
     {
+        return -E_INVAL;
+    }
+    uintptr_t va = ROUNDDOWN(addr, PGSIZE);
+    pte_t *pte = get_pte(mm->pgdir, va, 0);
+    const pte_t required = PTE_V | PTE_U | PTE_R | PTE_COW;
+    if (pte == NULL || (*pte & (required | PTE_W)) != required)
+    {
+        return -E_INVAL;
+    }
+
+    struct Page *old = pte2page(*pte);
+    int refs = page_ref(old);
+    if (refs <= 0)
+    {
+        return -E_INVAL;
+    }
+    if (refs == 1)
+    {
+        *pte = (*pte & ~PTE_COW) | PTE_W;
+        tlb_invalidate(mm->pgdir, va);
         return 0;
     }
-    memcpy(dst, src, len);
-    return 1;
+
+    struct Page *page = alloc_page();
+    if (page == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    memcpy(page2kva(page), page2kva(old), PGSIZE);
+    uint32_t perm = (*pte & (PTE_U | PTE_R | PTE_X)) | PTE_W;
+    int ret = page_insert(mm->pgdir, page, va, perm);
+    if (ret != 0)
+    {
+        free_page(page);
+    }
+    return ret;
+}
+
+//2412700
+int cow_resolve_write(struct mm_struct *mm, uintptr_t addr)
+{
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    int ret = cow_resolve_write_locked(mm, addr);
+    local_intr_restore(intr_flag);
+    return ret;
+}
+
+//2412700
+bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
+{
+    uintptr_t start = (uintptr_t)dst, end = start + len;
+    if (mm == NULL)
+    {
+        if (!user_mem_check(NULL, start, len, 1))
+        {
+            return 0;
+        }
+        memcpy(dst, src, len);
+        return 1;
+    }
+
+    bool intr_flag, ok = 0;
+    local_intr_save(intr_flag);
+    if (!user_mem_check(mm, start, len, 1))
+    {
+        goto out;
+    }
+
+    // Prepare every page before changing any user data.
+    const pte_t required = PTE_V | PTE_U | PTE_R;
+    for (uintptr_t addr = start; addr < end; addr = ROUNDUP(addr + 1, PGSIZE))
+    {
+        pte_t *pte = get_pte(mm->pgdir, addr, 0);
+        if (pte == NULL || (*pte & required) != required)
+        {
+            goto out;
+        }
+        if (*pte & PTE_COW)
+        {
+            if (cow_resolve_write_locked(mm, addr) != 0)
+            {
+                goto out;
+            }
+        }
+        else if (!(*pte & PTE_W))
+        {
+            goto out;
+        }
+    }
+
+    for (uintptr_t addr = start; addr < end;)
+    {
+        size_t offset = addr % PGSIZE;
+        size_t chunk = PGSIZE - offset;
+        if (chunk > end - addr)
+        {
+            chunk = end - addr;
+        }
+        pte_t *pte = get_pte(mm->pgdir, addr, 0);
+        char *kva = page2kva(pte2page(*pte));
+        memcpy(kva + offset, (const char *)src + (addr - start), chunk);
+        addr += chunk;
+    }
+    ok = 1;
+out:
+    local_intr_restore(intr_flag);
+    return ok;
 }
 
 // vmm_init - initialize virtual memory management
