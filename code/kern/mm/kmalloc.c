@@ -76,6 +76,9 @@ typedef struct bigblock bigblock_t;
 static slob_t arena = {.next = &arena, .units = 1};
 static slob_t *slobfree = &arena;
 static bigblock_t *bigblocks;
+static size_t slob_heap_pages;
+static size_t slob_live_bytes;
+static size_t big_live_bytes;
 
 static void *__slob_get_free_pages(gfp_t gfp, int order)
 {
@@ -89,7 +92,7 @@ static void *__slob_get_free_pages(gfp_t gfp, int order)
 
 static inline void __slob_free_pages(unsigned long kva, int order)
 {
-	free_pages(kva2page(kva), 1 << order);
+	free_pages(kva2page((void *)kva), 1 << order);
 }
 
 static void slob_free(void *b, int size);
@@ -134,6 +137,7 @@ static void *slob_alloc(size_t size, gfp_t gfp, int align)
 			}
 
 			slobfree = prev;
+			slob_live_bytes += cur->units * SLOB_UNIT;
 			spin_unlock_irqrestore(&slob_lock, flags);
 			return cur;
 		}
@@ -168,6 +172,10 @@ static void slob_free(void *block, int size)
 
 	/* Find reinsertion point */
 	spin_lock_irqsave(&slob_lock, flags);
+	if (size == PAGE_SIZE)
+		slob_heap_pages++;
+	else
+		slob_live_bytes -= b->units * SLOB_UNIT;
 	for (cur = slobfree; !(b > cur && b < cur->next); cur = cur->next)
 		if (cur >= cur->next && (b > cur || b < cur->next))
 			break;
@@ -208,13 +216,19 @@ kmalloc_init(void)
 size_t
 slob_allocated(void)
 {
-	return 0;
+	return slob_live_bytes;
 }
 
 size_t
 kallocated(void)
 {
-	return slob_allocated();
+	return slob_allocated() + big_live_bytes;
+}
+
+size_t
+kmalloc_heap_pages(void)
+{
+	return slob_heap_pages;
 }
 
 static int find_order(int size)
@@ -249,6 +263,7 @@ static void *__kmalloc(size_t size, gfp_t gfp)
 		spin_lock_irqsave(&block_lock, flags);
 		bb->next = bigblocks;
 		bigblocks = bb;
+		big_live_bytes += PGSIZE << bb->order;
 		spin_unlock_irqrestore(&block_lock, flags);
 		return bb->pages;
 	}
@@ -280,6 +295,7 @@ void kfree(void *block)
 			if (bb->pages == block)
 			{
 				*last = bb->next;
+				big_live_bytes -= PGSIZE << bb->order;
 				spin_unlock_irqrestore(&block_lock, flags);
 				__slob_free_pages((unsigned long)block, bb->order);
 				slob_free(bb, sizeof(bigblock_t));
