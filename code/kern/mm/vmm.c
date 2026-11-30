@@ -204,6 +204,10 @@ out:
 
 //lab5 function3 2412700
 //2412700
+#ifndef LAB5_COW
+#define LAB5_COW 1
+#endif
+
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
     list_entry_t *list = &from->mmap_list;
@@ -217,7 +221,7 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
         }
         // Register the whole range so exit_mmap can undo a partial copy.
         insert_vma_struct(to, vma);
-        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0);
+        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, LAB5_COW);
         if (ret != 0)
         {
             return ret;
