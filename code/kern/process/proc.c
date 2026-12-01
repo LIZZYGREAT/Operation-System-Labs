@@ -302,13 +302,51 @@ put_pgdir(struct mm_struct *mm)
     free_page(kva2page(mm->pgdir));
 }
 
-//lab5 function3 YOUR CODE update copy_mm
+//lab5 function3 2412700 update copy_mm
+//2412700
 
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
-    assert(current->mm == NULL);
-    proc->mm = NULL;
+    struct mm_struct *oldmm = current->mm;
+    if (oldmm == NULL)
+    {
+        return 0;
+    }
+
+    struct mm_struct *mm = oldmm;
+    if (!(clone_flags & CLONE_VM))
+    {
+        mm = mm_create();
+        if (mm == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        int ret = setup_pgdir(mm);
+        if (ret != 0)
+        {
+            mm_destroy(mm);
+            return ret;
+        }
+
+        lock_mm(oldmm);
+        ret = dup_mmap(mm, oldmm);
+        unlock_mm(oldmm);
+        if (ret != 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+            return ret;
+        }
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    mm_count_inc(mm);
+    proc->mm = mm;
+    proc->pgdir = PADDR(mm->pgdir);
+    local_intr_restore(intr_flag);
     return 0;
 }
 
@@ -400,7 +438,8 @@ do_wait(int pid, int *code_store)
 }
 
 
-//lab5 function3 YOUR CODE
+//lab5 function3 2412700
+//2412700
 
 
 int
@@ -429,15 +468,20 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         goto bad_fork_cleanup_kstack;
     }
     copy_thread(proc, stack, tf);
+    if (stack == 0 && !trap_in_kernel(tf))
+    {
+        // Preserve the user SP even when it is zero.
+        proc->tf->gpr.sp = stack;
+    }
 
     local_intr_save(intr_flag);
     {
         proc->pid = get_pid();
         hash_proc(proc);
         set_links(proc);
+        wakeup_proc(proc);
     }
     local_intr_restore(intr_flag);
-    wakeup_proc(proc);
     return proc->pid;
 
 bad_fork_cleanup_kstack:

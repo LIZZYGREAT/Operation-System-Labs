@@ -124,6 +124,16 @@ void interrupt_handler(struct trapframe *tf) {
 
 void exception_handler(struct trapframe *tf) {
     switch (tf->cause) {
+    //2412700: Resume the original store only after resolving a user COW fault.
+    case CAUSE_STORE_PAGE_FAULT:
+        if (trap_in_kernel(tf)) {
+            print_trapframe(tf);
+            panic("unexpected kernel store page fault");
+        }
+        if (current != NULL && cow_resolve_write(current->mm, tf->tval) == 0) {
+            return;
+        }
+        break; // Use the existing user exception exit path.
     case CAUSE_ILLEGAL_INSTRUCTION:
         cprintf("Illegal instruction at 0x%016lx\n", (unsigned long)tf->epc);
         break;

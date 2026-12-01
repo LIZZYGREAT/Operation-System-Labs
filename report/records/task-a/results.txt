@@ -1,0 +1,70 @@
+a1-probe
+task A wait copyout and reclaim pass.
+task A exec releases old mappings and keeps the guard absent.
+after fork: parent ppn=804bd flags=d7 child ppn=804c6 flags=17 ref=1 pages=9
+after store: child ppn=804c6 flags=d7 ref=1 faults=0 epc=a00004
+task A parent store after TLB warmup pass. Total stores faulted=0
+task A kernel probe pass.
+
+a2-probe
+task A wait copyout and reclaim pass.
+task A exec releases old mappings and keeps the guard absent.
+task A failed fork rollback and exclusive COW pass.
+after fork: parent ppn=804e7 flags=113 child ppn=804e7 flags=113 ref=2 pages=6
+after store: child ppn=804ec flags=d7 ref=1 faults=1 epc=a00004
+task A parent store after TLB warmup pass. Total stores faulted=2
+task A kernel probe pass.
+
+a2-eager-probe
+task A wait copyout and reclaim pass.
+task A exec releases old mappings and keeps the guard absent.
+after fork: parent ppn=804de flags=17 child ppn=804e7 flags=17 ref=1 pages=9
+after store: child ppn=804e7 flags=d7 ref=1 faults=0 epc=a00004
+task A parent store after TLB warmup pass. Total stores faulted=0
+task A kernel probe pass.
+
+a1-build
+kern/syscall/syscall.c:10:29: error: 'sys_exit' undeclared here (not in a function)
+kern/syscall/syscall.c:11:29: error: 'sys_fork' undeclared here (not in a function)
+kern/syscall/syscall.c:12:29: error: 'sys_wait' undeclared here (not in a function)
+kern/syscall/syscall.c:13:29: error: 'sys_exec' undeclared here (not in a function)
+kern/syscall/syscall.c:14:29: error: 'sys_yield' undeclared here (not in a function); did you mean 'do_yield'?
+kern/syscall/syscall.c:15:29: error: 'sys_kill' undeclared here (not in a function)
+kern/syscall/syscall.c:16:29: error: 'sys_getpid' undeclared here (not in a function); did you mean 'SYS_getpid'?
+kern/syscall/syscall.c:17:29: error: 'sys_putc' undeclared here (not in a function)
+kern/syscall/syscall.c:18:29: error: 'sys_pgdir' undeclared here (not in a function); did you mean 'SYS_pgdir'?
+
+a2-build
+kern/syscall/syscall.c:10:29: error: 'sys_exit' undeclared here (not in a function)
+kern/syscall/syscall.c:11:29: error: 'sys_fork' undeclared here (not in a function)
+kern/syscall/syscall.c:12:29: error: 'sys_wait' undeclared here (not in a function)
+kern/syscall/syscall.c:13:29: error: 'sys_exec' undeclared here (not in a function)
+kern/syscall/syscall.c:14:29: error: 'sys_yield' undeclared here (not in a function); did you mean 'do_yield'?
+kern/syscall/syscall.c:15:29: error: 'sys_kill' undeclared here (not in a function)
+kern/syscall/syscall.c:16:29: error: 'sys_getpid' undeclared here (not in a function); did you mean 'SYS_getpid'?
+kern/syscall/syscall.c:17:29: error: 'sys_putc' undeclared here (not in a function)
+kern/syscall/syscall.c:18:29: error: 'sys_pgdir' undeclared here (not in a function); did you mean 'SYS_pgdir'?
+
+a1-grade
+kern/syscall/syscall.c:10:29: error: 'sys_exit' undeclared here (not in a function)
+kern/syscall/syscall.c:11:29: error: 'sys_fork' undeclared here (not in a function)
+kern/syscall/syscall.c:12:29: error: 'sys_wait' undeclared here (not in a function)
+kern/syscall/syscall.c:13:29: error: 'sys_exec' undeclared here (not in a function)
+kern/syscall/syscall.c:14:29: error: 'sys_yield' undeclared here (not in a function); did you mean 'do_yield'?
+kern/syscall/syscall.c:15:29: error: 'sys_kill' undeclared here (not in a function)
+kern/syscall/syscall.c:16:29: error: 'sys_getpid' undeclared here (not in a function); did you mean 'SYS_getpid'?
+kern/syscall/syscall.c:17:29: error: 'sys_putc' undeclared here (not in a function)
+kern/syscall/syscall.c:18:29: error: 'sys_pgdir' undeclared here (not in a function); did you mean 'SYS_pgdir'?
+badsegment:              gmake build-badsegment failed
+
+a2-grade
+kern/syscall/syscall.c:10:29: error: 'sys_exit' undeclared here (not in a function)
+kern/syscall/syscall.c:11:29: error: 'sys_fork' undeclared here (not in a function)
+kern/syscall/syscall.c:12:29: error: 'sys_wait' undeclared here (not in a function)
+kern/syscall/syscall.c:13:29: error: 'sys_exec' undeclared here (not in a function)
+kern/syscall/syscall.c:14:29: error: 'sys_yield' undeclared here (not in a function); did you mean 'do_yield'?
+kern/syscall/syscall.c:15:29: error: 'sys_kill' undeclared here (not in a function)
+kern/syscall/syscall.c:16:29: error: 'sys_getpid' undeclared here (not in a function); did you mean 'SYS_getpid'?
+kern/syscall/syscall.c:17:29: error: 'sys_putc' undeclared here (not in a function)
+kern/syscall/syscall.c:18:29: error: 'sys_pgdir' undeclared here (not in a function); did you mean 'SYS_pgdir'?
+badsegment:              gmake build-badsegment failed
