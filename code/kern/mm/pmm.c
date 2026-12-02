@@ -89,6 +89,9 @@ size_t nr_free_pages(void)
 
 //lab2 请补充你在lab2中的代码
 
+// 根据 DTB 的内存范围和内核结束地址计算 managed_end、npage、page_count，
+// 再确定 descriptors_pa、descriptors_end 和 free_begin。初始化 pages 数组后，
+// 将描述符之后的完整空闲页交给物理页分配器。
 static void page_init(void) {
     extern char end[];
     uint64_t memory_base = get_memory_base();
@@ -195,10 +198,12 @@ void pmm_init(void)
     // framework.
     // Then pmm can alloc/free the physical memory.
     // Now the first_fit/best_fit/worst_fit/buddy_system pmm are available.
+    // 先初始化 pmm_manager，选定物理页分配和回收所使用的接口。
     init_pmm_manager();
 
     // detect physical memory space, reserve already used memory,
     // then use pmm->init_memmap to create free page list
+    // 初始化物理页描述符数组，确定可交给分配器的空闲页范围。
     page_init();
 
     // use pmm->check to verify the correctness of the alloc/free function in a
@@ -233,6 +238,8 @@ static bool pde_is_leaf(pde_t entry)
 //  la:     the linear address need to map
 //  create: a logical value to decide if alloc a page for PT
 // return vaule: the kernel virtual address of this pte
+// 用 la 的 VPN[2]、VPN[1]、VPN[0] 从根页表定位到 Level 0 的 PTE 槽位。
+// create 允许补齐缺失的下级页表；数据页的 VA 到 PA 映射由 page_insert 建立。
 pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
 {
     if (pgdir == NULL)
@@ -241,6 +248,7 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
     }
 
     pde_t *pdep1 = &pgdir[PDX1(la)];
+    // 有效项带有 R/W/X 任意一位时是叶子；这里遇到大页就停止向下查找。
     if (pde_is_leaf(*pdep1))
     {
         return NULL;
@@ -248,49 +256,57 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
 
     struct Page *new_directory = NULL;
     pde_t *directory;
+    // 根页表项无效，尚未建立到 Level 1 的链接。
     if (!(*pdep1 & PTE_V))
     {
+        // || 会短路，只有 create 为真才会分配下一级页表页。
         if (!create || (new_directory = alloc_page()) == NULL)
         {
             return NULL;
         }
-        directory = page2kva(new_directory);
-        memset(directory, 0, PGSIZE);
+        directory = page2kva(new_directory); // 取得 Level 1 页表的内核虚拟地址。
+        memset(directory, 0, PGSIZE); // 清空新页表，所有表项初始无效。
     }
     else
     {
         directory = KADDR(PDE_ADDR(*pdep1));
     }
 
-    pde_t *pdep0 = &directory[PDX0(la)];
+    pde_t *pdep0 = &directory[PDX0(la)]; // 用 la 的 VPN[1] 定位 Level 1 页表项。
+    // 新分配的页表已清零；这里的大页叶子来自原先就存在的 Level 1 页表。
     if (pde_is_leaf(*pdep0))
     {
         return NULL;
     }
-    if (!(*pdep0 & PTE_V))
+    if (!(*pdep0 & PTE_V)) // 尚未建立到 Level 0 的链接。
     {
         struct Page *page;
         if (!create || (page = alloc_page()) == NULL)
         {
+            // 若 Level 0 分配失败，回收本次分配但尚未挂到根页表的 Level 1 页表页。
             if (new_directory != NULL)
             {
                 free_page(new_directory);
             }
             return NULL;
         }
-        set_page_ref(page, 1);
+        set_page_ref(page, 1); // Level 0 页表将由上一级表项引用。
         memset(page2kva(page), 0, PGSIZE);
         *pdep0 = ptd_create(page2ppn(page));
     }
     if (new_directory != NULL)
     {
         set_page_ref(new_directory, 1);
+        // Level 0 准备好后，才写入有效的根页表项，指向新建的 Level 1。
         *pdep1 = ptd_create(page2ppn(new_directory));
     }
+    // 返回已有的槽位，或新建页表中已清零的槽位。两种情况下指针都有效。
     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
 }
 
 // get_page - get related Page struct for linear address la using PDT pgdir
+// 页表映射建立后，可用 get_page 查询 la 对应的物理页。
+// ptep_store 是可选的二级指针，供调用者同时取得 PTE 的地址。
 struct Page *get_page(pde_t *pgdir, uintptr_t la, pte_t **ptep_store)
 {
     pte_t *ptep = get_pte(pgdir, la, 0);
@@ -308,6 +324,7 @@ struct Page *get_page(pde_t *pgdir, uintptr_t la, pte_t **ptep_store)
 // page_remove_pte - free an Page sturct which is related linear address la
 //                - and clean(invalidate) pte which is related linear address la
 // note: PT is changed, so the TLB need to be invalidate
+// 清除有效映射并刷新 TLB。物理数据页的最后一个引用消失后才释放该页。
 static inline void page_remove_pte(pde_t *pgdir, uintptr_t la, pte_t *ptep)
 {
     if (*ptep & PTE_V)
@@ -490,6 +507,10 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
 
 //lab4 请补充你在lab4中的代码
 
+// 将已分配的物理页 page 映射到包含 la 的 4 KiB 虚拟页。
+// 例如 page_insert(boot_pgdir_va, p1, 0x403123, PTE_R | PTE_W)：
+// 从 page 提取物理页号，从 la 拆出 Sv39 各级索引；缺失的页表页按需分配。
+// 成功返回 0，失败返回相应的错误码。
 int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
 {
     if (pgdir == NULL || page == NULL)
@@ -497,7 +518,8 @@ int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
         return -E_INVAL;
     }
     ppn_t ppn = page2ppn(page);
-    pde_t pde1 = pgdir[PDX1(la)];
+    // 先排除上两级的大页冲突。pde_is_leaf 检查 V 位以及任一 R/W/X 位。
+    pde_t pde1 = pgdir[PDX1(la)]; // VPN[2] 索引根页表。
     if (pde_is_leaf(pde1))
     {
         return -E_INVAL;
@@ -505,16 +527,19 @@ int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
     if (pde1 & PTE_V)
     {
         pde_t *directory = KADDR(PDE_ADDR(pde1));
+        // VPN[1] 索引根页表项指向的下一级页表。
         if (pde_is_leaf(directory[PDX0(la)]))
         {
             return -E_INVAL;
         }
     }
     pte_t *ptep = get_pte(pgdir, la, 1);
-    if (ptep == NULL)
+    if (ptep == NULL) // 这里检查是否拿到 PTE 地址；拿到的槽位内容可以是 0。
     {
         return -E_NO_MEM;
     }
+    // 先给新映射计一个引用。新槽位的 V 位为 0，可以直接写入；
+    // 已有映射指向同一物理页时撤销这次加计，指向其他页时移除旧映射。
     page_ref_inc(page);
     if (*ptep & PTE_V)
     {
@@ -528,11 +553,22 @@ int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
             page_remove_pte(pgdir, la, ptep);
         }
     }
-    *ptep = pte_create(ppn, perm);
-    tlb_invalidate(pgdir, la);
+    *ptep = pte_create(ppn, perm); // 写入传入物理页的 PPN 和映射权限。
+    tlb_invalidate(pgdir, la); // 刷新该虚拟地址的 TLB 项。
     return 0;
 }
 
+/*
+ * page_insert 流程：
+ * 校验参数 → 提取 PPN → 排除大页冲突 → get_pte 定位叶子槽位 → 新页引用 +1
+ *   无旧映射：直接写入。
+ *   同一物理页：引用 -1，保留原引用计数。
+ *   不同物理页：用 page_remove_pte 移除旧映射并更新旧页的引用计数。
+ * 最后写入新 PPN 和权限，刷新 TLB，返回 0。
+ */
+
+// 解除单个虚拟页的映射；没有槽位或槽位无效时直接结束。
+// 此入口只处理数据页映射，各级空页表由 exit_range 回收。
 void page_remove(pde_t *pgdir, uintptr_t la)
 {
     pte_t *ptep = get_pte(pgdir, la, 0);

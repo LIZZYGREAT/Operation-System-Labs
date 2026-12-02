@@ -34,10 +34,25 @@
      void check_pgfault(void);
 */
 
+/*
+ * 虚拟内存管理分成两层：
+ *   mm_struct（mm）描述一个进程的地址空间，管理该空间里的 VMA 和页表；
+ *   vma_struct（vma）描述一段连续、用途和访问权限相同的虚拟地址范围。
+ *
+ * Lab5 使用按 VMA 起始地址递增排列的 mm->mmap_list。查找地址时先检查 mmap_cache，
+ * 未命中再顺序遍历链表。插入时检查相邻区域，因此不同 VMA 不会重叠，
+ * 但前一区域的 vm_end 可以等于后一区域的 vm_start。
+ *
+ * 本文件实现 mm/VMA 的基本生命周期与查找，并通过 check_vma_struct 验证
+ * 插入顺序、地址范围边界和重复查找。写时复制的缺页异常从 trap.c 分派到
+ * 本文件的 cow_resolve_write。
+ */
+
 static void check_vmm(void);
 static void check_vma_struct(void);
 
 // mm_create -  alloc a mm_struct & initialize it.
+// 创建并初始化一个地址空间描述符；此时还没有页表，也没有已登记的 VMA。
 struct mm_struct *
 mm_create(void)
 {
@@ -59,6 +74,8 @@ mm_create(void)
 }
 
 // vma_create - alloc a vma_struct & initialize it. (addr range: vm_start~vm_end)
+// 创建一段虚拟内存区域的描述符，范围采用左闭右开区间 [vm_start, vm_end)。
+// vm_mm 和链表节点在 insert_vma_struct 将该区域挂入地址空间时再设置。
 struct vma_struct *
 vma_create(uintptr_t vm_start, uintptr_t vm_end, uint32_t vm_flags)
 {
@@ -74,6 +91,8 @@ vma_create(uintptr_t vm_start, uintptr_t vm_end, uint32_t vm_flags)
 }
 
 // find_vma - find a vma  (vma->vm_start <= addr <= vma_vm_end)
+// 查找包含 addr 的 VMA；命中条件是 vm_start <= addr < vm_end。
+// mmap_cache 保存上一次命中的区域，连续访问同一范围时可省去链表遍历。
 struct vma_struct *
 find_vma(struct mm_struct *mm, uintptr_t addr)
 {
@@ -108,6 +127,7 @@ find_vma(struct mm_struct *mm, uintptr_t addr)
 }
 
 // check_vma_overlap - check if vma1 overlaps vma2 ?
+// 检查按地址排列的两个相邻 VMA 合法且不重叠；相接的边界是允许的。
 static inline void
 check_vma_overlap(struct vma_struct *prev, struct vma_struct *next)
 {
@@ -117,10 +137,12 @@ check_vma_overlap(struct vma_struct *prev, struct vma_struct *next)
 }
 
 // insert_vma_struct -insert vma in mm's list link
+// 将 VMA 按 vm_start 顺序插入 mm 的链表，并检查它与前后区域没有重叠。
 void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
 {
     assert(vma->vm_start < vma->vm_end);
     list_entry_t *list = &(mm->mmap_list);
+    // le_prev 最终指向新区域应插入位置的前一个节点；链表头代表哨兵节点。
     list_entry_t *le_prev = list, *le_next;
 
     list_entry_t *le = list;
@@ -149,10 +171,12 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     vma->vm_mm = mm;
     list_add_after(le_prev, &(vma->list_link));
 
-    mm->map_count++;
+    mm->map_count++; // 已登记 VMA 的数量。
 }
 
 // mm_destroy - free mm and mm internal fields
+// 释放地址空间描述符及其拥有的全部 VMA 描述符。
+// 映射和下级页表由 exit_mmap 清理，页表根由 put_pgdir 释放。
 void mm_destroy(struct mm_struct *mm)
 {
     assert(mm_count(mm) == 0);
@@ -374,12 +398,14 @@ out:
 
 // vmm_init - initialize virtual memory management
 //          - now just call check_vmm to check correctness of vmm
+// 虚拟内存管理模块初始化入口；当前主要运行 VMA 链表的正确性自检。
 void vmm_init(void)
 {
     check_vmm();
 }
 
 // check_vmm - check correctness of vmm
+// 汇总 VMM 自检项目；缺页处理自检目前未启用。
 static void
 check_vmm(void)
 {
@@ -399,6 +425,7 @@ check_vma_struct(void)
     struct mm_struct *mm = mm_create();
     assert(mm != NULL);
 
+    // 先逆序插入一批区域，再继续插入更高地址的区域，以验证插入会排序。
     int step1 = 10, step2 = step1 * 10;
 
     int i;
@@ -416,6 +443,7 @@ check_vma_struct(void)
         insert_vma_struct(mm, vma);
     }
 
+    // 检查链表中的区域按起始地址递增排列，且每个区域的边界正确。
     list_entry_t *le = list_next(&(mm->mmap_list));
 
     for (i = 1; i <= step2; i++)
@@ -426,6 +454,7 @@ check_vma_struct(void)
         le = list_next(le);
     }
 
+    // 每段区域前两个地址应命中；vm_end 及其后的空隙地址都不属于该 VMA。
     for (i = 5; i <= 5 * step2; i += 5)
     {
         struct vma_struct *vma1 = find_vma(mm, i);
@@ -443,6 +472,7 @@ check_vma_struct(void)
         assert(vma2->vm_start == i && vma2->vm_end == i + 2);
     }
 
+    // 第一个 VMA 起点之前的地址没有对应区域。
     for (i = 4; i >= 0; i--)
     {
         struct vma_struct *vma_below_5 = find_vma(mm, i);
