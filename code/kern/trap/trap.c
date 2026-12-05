@@ -105,6 +105,9 @@ void interrupt_handler(struct trapframe *tf) {
     case IRQ_S_TIMER:
         clock_set_next_event();
         ticks++;
+        if (current != NULL && !trap_in_kernel(tf)) {
+            current->need_resched = 1;
+        }
         if (ticks % TICK_NUM == 0) {
             print_ticks();
         }
@@ -122,8 +125,13 @@ void interrupt_handler(struct trapframe *tf) {
     }
 }
 
+//lab5 function1 2413318 update exception_handler
 void exception_handler(struct trapframe *tf) {
     switch (tf->cause) {
+    case CAUSE_USER_ECALL:
+        tf->epc += 4;
+        syscall();
+        return;
     //2412700: Resume the original store only after resolving a user COW fault.
     case CAUSE_STORE_PAGE_FAULT:
         if (trap_in_kernel(tf)) {
@@ -133,7 +141,7 @@ void exception_handler(struct trapframe *tf) {
         if (current != NULL && cow_resolve_write(current->mm, tf->tval) == 0) {
             return;
         }
-        break; // Use the existing user exception exit path.
+        break;
     case CAUSE_ILLEGAL_INSTRUCTION:
         cprintf("Illegal instruction at 0x%016lx\n", (unsigned long)tf->epc);
         break;
@@ -142,7 +150,10 @@ void exception_handler(struct trapframe *tf) {
         break;
     default:
         print_trapframe(tf);
-        return;
+        if (trap_in_kernel(tf)) {
+            panic("unexpected kernel exception");
+        }
+        break;
     }
 
     if (!trap_in_kernel(tf)) {
@@ -152,9 +163,6 @@ void exception_handler(struct trapframe *tf) {
     uint16_t instruction = *(const uint16_t *)tf->epc;
     tf->epc += (instruction & 0x3) == 0x3 ? 4 : 2;
 }
-
-//lab5 function1 YOUR CODE update exception_handler
-
 
 static inline void trap_dispatch(struct trapframe *tf)
 {
@@ -196,13 +204,13 @@ void trap(struct trapframe *tf)
         current->tf = otf;
         if (!in_kernel)
         {
+            if (!(current->flags & PF_EXITING) && current->need_resched)
+            {
+                schedule();
+            }
             if (current->flags & PF_EXITING)
             {
                 do_exit(-E_KILLED);
-            }
-            if (current->need_resched)
-            {
-                schedule();
             }
         }
     }

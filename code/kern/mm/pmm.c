@@ -5,6 +5,7 @@
 #include <memlayout.h>
 #include <mmu.h>
 #include <pmm.h>
+#include <proc.h>
 #include <sbi.h>
 #include <dtb.h>
 #include <stdio.h>
@@ -33,6 +34,51 @@ const struct pmm_manager *pmm_manager;
 static void check_alloc_page(void);
 static void check_pgdir(void);
 static void check_boot_pgdir(void);
+
+//lab5 function1 2413318
+void
+print_pgdir(void)
+{
+    struct mm_struct *mm = current->mm;
+    if (mm == NULL)
+    {
+        return;
+    }
+
+    cprintf("User page table for pid %d:\n", current->pid);
+    list_entry_t *head = &mm->mmap_list;
+    for (list_entry_t *entry = list_next(head); entry != head; entry = list_next(entry))
+    {
+        struct vma_struct *vma = le2vma(entry, list_link);
+        uintptr_t start = vma->vm_start;
+        pte_t flags = 0;
+        for (uintptr_t va = start; ; va += PGSIZE)
+        {
+            // Treat the end of the VMA as an unmapped page to flush the last range.
+            pte_t *pte = va < vma->vm_end ? get_pte(mm->pgdir, va, 0) : NULL;
+            pte_t next = 0;
+            if (pte != NULL && (*pte & (PTE_V | PTE_U)) == (PTE_V | PTE_U))
+            {
+                next = *pte & (PTE_V | PTE_R | PTE_W | PTE_X | PTE_COW);
+            }
+            if (next != flags)
+            {
+                if (flags != 0)
+                {
+                    cprintf("  [%08lx, %08lx) %c%c%c%s\n", start, va,
+                            flags & PTE_R ? 'r' : '-', flags & PTE_W ? 'w' : '-',
+                            flags & PTE_X ? 'x' : '-', flags & PTE_COW ? " COW" : "");
+                }
+                start = va;
+                flags = next;
+            }
+            if (va == vma->vm_end)
+            {
+                break;
+            }
+        }
+    }
+}
 
 // init_pmm_manager - initialize a pmm_manager instance
 static void init_pmm_manager(void)
