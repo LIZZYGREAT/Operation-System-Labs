@@ -1,0 +1,157 @@
+Lab5 C2/C3 实测输出摘录（66be96b）
+
+[make grade / plain]
+badsegment:              (2.0s)
+divzero:                 (2.1s)
+softint:                 (2.0s)
+faultread:               (2.1s)
+faultreadkernel:         (2.1s)
+hello:                   (2.0s)
+testbss:                 (2.0s)
+pgdir:                   (2.0s)
+yield:                   (2.0s)
+badarg:                  (2.0s)
+exit:                    (2.0s)
+spin:                    (2.0s)
+forktest:                (2.1s)
+Total Score: 130/130
+OK 行数（从原始输出统计）: check result=13, check output=13
+
+[make grade / cow]
+badsegment:              (2.0s)
+divzero:                 (2.0s)
+softint:                 (2.1s)
+faultread:               (2.1s)
+faultreadkernel:         (2.1s)
+hello:                   (2.0s)
+testbss:                 (2.0s)
+pgdir:                   (2.0s)
+yield:                   (2.0s)
+badarg:                  (2.0s)
+exit:                    (2.0s)
+spin:                    (2.0s)
+forktest:                (2.0s)
+Total Score: 130/130
+OK 行数（从原始输出统计）: check result=13, check output=13
+
+[fork_isolation / serial]
+fork isolation pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[waitkill / serial]
+wait child 1.
+kill parent ok.
+kill child1 ok.
+all user-mode processes have quit.
+init check memory pass.
+
+[forktree / serial]
+0002: I am ''
+001a: I am '0000'
+0015: I am '1111'
+all user-mode processes have quit.
+init check memory pass.
+从完整串口输出统计节点数量: 31
+
+[cow_multi / serial]
+cow multi and reclaim pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[cow_wait / serial]
+cow wait pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[cow_readonly / serial]
+cow readonly pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[pgdir / serial]
+User page table for pid 2:
+  [00800000, 00801000) r-x
+  [7ff01000, 80000000) rw-
+pgdir pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[c2_probe / serial]
+kernel_execve: pid = 2, name = "c2_probe".
+c2 syscall and kill checks pass.
+Hello world!!.
+I am process 2.
+hello pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[host GDB / QEMU source tree prefix removed]
+TCG ecall pc=0x8000aa exception=8
+#0  generate_exception (ctx=0x760d8530d860, excp=excp@entry=8) at target/riscv/translate.c:88
+#1  0x000059690d4ce1d1 in trans_ecall (a=<optimized out>, ctx=0x760d8530d860) at target/riscv/insn_trans/trans_privileged.inc.c:24
+ECALL helper pc=0x8000aa priv=0 exception=8
+#0  helper_raise_exception (env=0x5969362123b0, exception=8) at target/riscv/op_helper.c:38
+#1  0x0000760d85400124 in code_gen_buffer ()
+#2  0x000059690d46f6d6 in cpu_tb_exec (cpu=cpu@entry=0x5969362099a0, itb=itb@entry=0x760d85400040 <code_gen_buffer+19>) at accel/tcg/cpu-exec.c:173
+#3  0x000059690d47002d in cpu_loop_exec_tb (tb_exit=<synthetic pointer>, last_tb=<synthetic pointer>, tb=0x760d85400040 <code_gen_buffer+19>, cpu=0x5969362099a0) at accel/tcg/cpu-exec.c:621
+Trap before delegation pc=0x8000aa priv=0 medeleg=0xb109 stvec=0xffffffffc0200e10
+#0  riscv_cpu_do_interrupt (cs=0x5969362099a0) at target/riscv/cpu_helper.c:504
+TCG sret pc=0xffffffffc0200ee4
+#0  trans_sret (ctx=0x760d8530d860, a=<optimized out>) at target/riscv/insn_trans/trans_privileged.inc.c:43
+SRET before pc=0xffffffffc0200ee4 sepc=0x8000ae priv=1 mstatus=0x8000000000046020 a0=0
+#0  helper_sret (env=0x5969362123b0, cpu_pc_deb=18446744072637910756) at target/riscv/op_helper.c:75
+#1  0x0000760d85400122 in code_gen_buffer ()
+#2  0x000059690d46f6d6 in cpu_tb_exec (cpu=cpu@entry=0x5969362099a0, itb=itb@entry=0x760d85400040 <code_gen_buffer+19>) at accel/tcg/cpu-exec.c:173
+#3  0x000059690d47002d in cpu_loop_exec_tb (tb_exit=<synthetic pointer>, last_tb=<synthetic pointer>, tb=0x760d85400040 <code_gen_buffer+19>, cpu=0x5969362099a0) at accel/tcg/cpu-exec.c:621
+SRET after retpc=0x8000ae priv=0 mstatus=0x8000000000046002 a0=0
+
+[guest GDB / selected registers and trapframe]
+=> 0x8000aa <sys_putc+12>:	ecall
+pc             0x8000aa	0x8000aa <sys_putc+12>
+a0             0x1e	30
+a1             0x48	72
+a2             0x0	0
+a3             0x0	0
+a4             0x0	0
+a5             0x0	0
+sp             0x7ffffef0	0x7ffffef0
+=> 0xffffffffc0200e14 <__alltraps+4>:	bnez	sp,0xffffffffc0200e1c <__alltraps+12>
+pc             0xffffffffc0200e14	0xffffffffc0200e14 <__alltraps+4>
+scause         0x8	8
+sepc           0x8000aa	8388778
+sstatus        0x8000000000046020	-9223372036854489056
+sscratch       0x7ffffef0	2147483376
+sp             0xffffffffc04ef000	0xffffffffc04ef000
+a0             0x1e	30
+a1             0x48	72
+Temporary breakpoint 7 at 0xffffffffc0205fee: file kern/syscall/syscall.c, line 85.
+Temporary breakpoint 7, syscall () at kern/syscall/syscall.c:85
+$1 = 0x8000ae
+$2 = 0x8
+$3 = 0x7ffffef0
+$4 = 0x1e
+$5 = 0x48
+Temporary breakpoint 8 at 0xffffffffc0200ee4: file kern/trap/trapentry.S, line 130.
+Temporary breakpoint 8, __trapret () at kern/trap/trapentry.S:130
+=> 0xffffffffc0200ee4 <__trapret+100>:	sret
+pc             0xffffffffc0200ee4	0xffffffffc0200ee4 <__trapret+100>
+sepc           0x8000ae	8388782
+sstatus        0x8000000000046020	-9223372036854489056
+sscratch       0xffffffffc04ef000	-1068568576
+sp             0x7ffffef0	0x7ffffef0
+a0             0x0	0
+Temporary breakpoint 9 at 0x8000ae: file user/libs/syscall.c, line 16.
+Temporary breakpoint 9, sys_putc (c=72) at user/libs/syscall.c:16
+=> 0x8000ae <sys_putc+16>:	sext.w	a0,a0
+pc             0x8000ae	0x8000ae <sys_putc+16>
+sp             0x7ffffef0	0x7ffffef0
+a0             0x0	0
+
+[hello / serial after guest detach]
+kernel_execve: pid = 2, name = "hello".
+Hello world!!.
+I am process 2.
+hello pass.
+all user-mode processes have quit.
+init check memory pass.

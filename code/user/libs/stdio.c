@@ -1,15 +1,34 @@
 #include <defs.h>
 #include <stdio.h>
 #include <syscall.h>
+#include <unistd.h>
 
-/* *
- * cputch - writes a single character @c to stdout, and it will
- * increace the value of counter pointed by @cnt.
- * */
+struct print_buffer {
+    char data[CONSOLE_WRITE_MAX];
+    size_t used;
+    int result;
+};
+
 static void
-cputch(int c, int *cnt) {
-    sys_putc(c);
-    (*cnt) ++;
+flush_buffer(struct print_buffer *buffer) {
+    if (buffer->used != 0 && buffer->result >= 0) {
+        int written = sys_console_write(buffer->data, buffer->used);
+        buffer->result = written < 0 ? written : buffer->result + written;
+        buffer->used = 0;
+    }
+}
+
+static void
+cputch(int c, void *data) {
+    struct print_buffer *buffer = data;
+    if (buffer->result < 0) {
+        return;
+    }
+    unsigned char byte = c;
+    buffer->data[buffer->used++] = byte;
+    if (byte == '\n' || buffer->used == sizeof(buffer->data)) {
+        flush_buffer(buffer);
+    }
 }
 
 /* *
@@ -23,9 +42,10 @@ cputch(int c, int *cnt) {
  * */
 int
 vcprintf(const char *fmt, va_list ap) {
-    int cnt = 0;
-    vprintfmt((void*)cputch, &cnt, fmt, ap);
-    return cnt;
+    struct print_buffer buffer = { .used = 0, .result = 0 };
+    vprintfmt(cputch, &buffer, fmt, ap);
+    flush_buffer(&buffer);
+    return buffer.result;
 }
 
 /* *
@@ -51,12 +71,12 @@ cprintf(const char *fmt, ...) {
  * */
 int
 cputs(const char *str) {
-    int cnt = 0;
+    struct print_buffer buffer = { .used = 0, .result = 0 };
     char c;
     while ((c = *str ++) != '\0') {
-        cputch(c, &cnt);
+        cputch((unsigned char)c, &buffer);
     }
-    cputch('\n', &cnt);
-    return cnt;
+    cputch('\n', &buffer);
+    return buffer.result;
 }
 

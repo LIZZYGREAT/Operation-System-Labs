@@ -1,0 +1,129 @@
+Lab5 收尾验收记录 | 2026-12-06 (Asia/Shanghai)
+基线 823ac63，收尾代码 92cc39a。
+SiFive RISC-V GCC 10.2.0 / 客体 GDB 10.1 / 宿主 GDB 15.1 / QEMU 4.1.1 / OpenSBI 0.4。
+原样使用 code/Makefile、code/tools、exit 和 spin 课程用例。
+
+[修复前的两轮评分与串口]
+plain Total Score: 123/130
+I am the parent, waiI am the child.
+ting now..
+waitpid 3 ok.
+exit pass.
+init check memory pass.
+cow Total Score: 123/130
+I am I am the child.
+the parent, waiting now..
+waitpid 3 ok.
+exit pass.
+init check memory pass.
+
+[原 make grade 连续两轮 × 两种模式]
+plain round=1 Total Score: 130/130 (check result: 13 OK, check output: 13 OK)
+cow round=1 Total Score: 130/130 (check result: 13 OK, check output: 13 OK)
+plain round=2 Total Score: 130/130 (check result: 13 OK, check output: 13 OK)
+cow round=2 Total Score: 130/130 (check result: 13 OK, check output: 13 OK)
+
+[干净构建与串口]
++ cc kern/mm/vmm.c
++ cc kern/syscall/syscall.c
++ cc user/libs/stdio.c
++ ld bin/kernel
+riscv64-unknown-elf-objcopy bin/kernel --strip-all -O binary bin/ucore.img
+OpenSBI v0.4 (Jul  2 2019 11:53:53)
+check_alloc_page() succeeded!
+check_pgdir() succeeded!
+check_boot_pgdir() succeeded!
+check_vma_struct() succeeded!
+check_vmm() succeeded.
+++ setup timer interrupts
+kernel_execve: pid = 2, name = "hello".
+Hello world!!.
+I am process 2.
+hello pass.
+all user-mode processes have quit.
+init check memory pass.
+
+[扩展用例，以下每个用例均见 init check memory pass.]
+fork_isolation
+  fork isolation pass.
+forktree
+  31 complete process lines
+  0002: I am ''
+  0012: I am '1111'
+waitkill
+  kill parent ok.
+  kill child1 ok.
+cow_multi
+  cow multi and reclaim pass.
+cow_wait
+  cow wait pass.
+cow_readonly
+  cow readonly pass.
+pgdir
+    [00800000, 00801000) r-x
+    [7ff01000, 80000000) rw-
+  pgdir pass.
+c2_probe
+  [console batch]
+  long:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001:end
+  c2 syscall and kill checks pass.
+  I am process 2.
+  hello pass.
+
+[历史任务 A 探针复测]
+d966b43-eager  task A kernel probe pass.
+7405c99-cow  task A kernel probe pass.
+7405c99-eager  task A kernel probe pass.
+
+[单 GDB 与双 GDB]
+单 GDB 复现同样的 ecall 0x800134、返回点 0x800138、返回值 15 及内存回收。
+双 GDB 使用按复现文档从源码重建的 QEMU。下列宿主回溯略去临时源码目录。
+
+[宿主 GDB 的调用栈]
+#0  generate_exception (ctx=0x7ffff4f0d860, excp=excp@entry=8) at target/riscv/translate.c:88
+#1  0x00005555558ce1d1 in trans_ecall (a=<optimized out>, ctx=0x7ffff4f0d860) at target/riscv/insn_trans/trans_privileged.inc.c:24
+#0  helper_raise_exception (env=0x5555562f4400, exception=8) at target/riscv/op_helper.c:38
+#1  0x00007ffff5000124 in code_gen_buffer ()
+#2  0x000055555586f6d6 in cpu_tb_exec (cpu=cpu@entry=0x5555562eb9f0, itb=itb@entry=0x7ffff5000040 <code_gen_buffer+19>) at accel/tcg/cpu-exec.c:173
+#3  0x000055555587002d in cpu_loop_exec_tb (tb_exit=<synthetic pointer>, last_tb=<synthetic pointer>, tb=0x7ffff5000040 <code_gen_buffer+19>, cpu=0x5555562eb9f0) at accel/tcg/cpu-exec.c:621
+#0  riscv_cpu_do_interrupt (cs=0x5555562eb9f0) at target/riscv/cpu_helper.c:504
+#0  trans_sret (ctx=0x7ffff4f0d860, a=<optimized out>) at target/riscv/insn_trans/trans_privileged.inc.c:43
+#0  helper_sret (env=0x5555562f4400, cpu_pc_deb=18446744072637910756) at target/riscv/op_helper.c:75
+#1  0x00007ffff5000122 in code_gen_buffer ()
+#2  0x000055555586f6d6 in cpu_tb_exec (cpu=cpu@entry=0x5555562eb9f0, itb=itb@entry=0x7ffff5000040 <code_gen_buffer+19>) at accel/tcg/cpu-exec.c:173
+#3  0x000055555587002d in cpu_loop_exec_tb (tb_exit=<synthetic pointer>, last_tb=<synthetic pointer>, tb=0x7ffff5000040 <code_gen_buffer+19>, cpu=0x5555562eb9f0) at accel/tcg/cpu-exec.c:621
+陷入前 env->priv=0, medeleg=0xb109, medeleg[8]=1, stvec=0xffffffffc0200e10。
+helper_sret 返回前后 env->priv=1→0, mstatus=0x8000000000046020→0x8000000000046002。
+两个点的 sepc 均为 0x800138，gpr[10] 均为 15。
+
+[客体 GDB 的选定指令及寄存器]
+=> 0x800134 <sys_console_write+14>: ecall
+a0             0x1d 29
+a1             0x7ffffe50 2147483216
+a2             0xf  15
+sp             0x7ffffdc0 0x7ffffdc0
+0x7ffffe50: 72 'H'  101 'e' 108 'l' 108 'l' 111 'o' 32 ' '  119 'w' 111 'o'
+0x7ffffe58: 114 'r' 108 'l' 100 'd' 33 '!'  33 '!'  46 '.'  10 '\n'
+=> 0xffffffffc0200e14 <__alltraps+4>: bnez  sp,0xffffffffc0200e1c <__alltraps+12>
+scause         0x8  8
+sepc           0x800134 8388916
+sstatus        0x8000000000046020 -9223372036854489056
+sscratch       0x7ffffdc0 2147483072
+sp             0xffffffffc04fb000 0xffffffffc04fb000
+$1 = 0x0
+$2 = 0x800138
+$3 = 0x8
+$4 = 0x7ffffdc0
+$5 = 29
+$6 = 15
+=> 0xffffffffc0200ee4 <__trapret+100>:  sret
+sepc           0x800138 8388920
+sstatus        0x8000000000046020 -9223372036854489056
+sscratch       0xffffffffc04fb000 -1068519424
+sp             0x7ffffdc0 0x7ffffdc0
+a0             0xf  15
+$7 = 0x20
+=> 0x800138 <sys_console_write+18>: sext.w  a0,a0
+sp             0x7ffffdc0 0x7ffffdc0
+a0             0xf  15
+$8 = 1

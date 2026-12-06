@@ -274,12 +274,52 @@ void exit_mmap(struct mm_struct *mm)
 
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
 {
-    if (!user_mem_check(mm, (uintptr_t)src, len, writable))
+    uintptr_t start = (uintptr_t)src, end = start + len;
+    if (mm == NULL)
     {
-        return 0;
+        if (!user_mem_check(NULL, start, len, writable))
+        {
+            return 0;
+        }
+        memcpy(dst, src, len);
+        return 1;
     }
-    memcpy(dst, src, len);
-    return 1;
+
+    bool intr_flag, copied = 0;
+    local_intr_save(intr_flag);
+    if (!user_mem_check(mm, start, len, writable))
+    {
+        goto out;
+    }
+
+    // Check every source page before writing to the destination.
+    const pte_t required = PTE_V | PTE_U | PTE_R;
+    for (uintptr_t addr = start; addr < end; addr = ROUNDUP(addr + 1, PGSIZE))
+    {
+        pte_t *pte = get_pte(mm->pgdir, addr, 0);
+        if (pte == NULL || (*pte & required) != required)
+        {
+            goto out;
+        }
+    }
+
+    for (uintptr_t addr = start; addr < end;)
+    {
+        size_t offset = addr % PGSIZE;
+        size_t chunk = PGSIZE - offset;
+        if (chunk > end - addr)
+        {
+            chunk = end - addr;
+        }
+        pte_t *pte = get_pte(mm->pgdir, addr, 0);
+        const char *page = page2kva(pte2page(*pte));
+        memcpy((char *)dst + (addr - start), page + offset, chunk);
+        addr += chunk;
+    }
+    copied = 1;
+out:
+    local_intr_restore(intr_flag);
+    return copied;
 }
 
 //2412700: Call with interrupts disabled; do_wait can already be in this context.
