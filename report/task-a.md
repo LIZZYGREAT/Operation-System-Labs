@@ -41,7 +41,7 @@ CVE-2016-5195 涉及 Linux 内核获取用户页时对私有映射的 COW 状态
 
 本实验的 ucore 缺少 Linux 的文件后备私有映射和 GUP 机制，原漏洞的触发条件在这里不具备。探针检查了同类权限不变式。只读页、未映射页和 guard 页不能被升级。合法共享页在写前分离。分配失败保持原 PTE 和引用。单 hart 上的无睡眠临界区覆盖检查、分离及内核写入，避免这些步骤被其他进程的页表操作打断。这些结论只适用于当前单 hart 实现。若扩展到 SMP，需要对同一个 mm 的并发修改加锁，并让其他 hart 的 TLB 同步失效。
 
-合并时需继续检查 C2 的用户指针路径。现有 `copy_from_user` 和 B 的 `do_execve` 对输入 ELF 的直接读取依赖 VMA 检查，没有逐页确认 PTE 存在且可读。COW 共享页的合法读取已通过 exec 探针，输入包含空洞的错误处理仍需要 B/C 协同处理。
+任务 A 当时记录了 C2 用户指针路径的待检查项。收尾版已令 `copy_from_user` 逐页确认 PTE 存在且用户可读，`do_execve` 通过同一路径复制用户 ELF。收尾探针验证了跨栈保护页的程序名与 ELF 输入被拒绝，正常 exec 仍可替换映像。 [收尾实测](records/closeout-results.txt)
 
 ## 验证结果
 
@@ -66,7 +66,7 @@ bash report/records/task-a/probe.sh 7405c99 cow
 bash report/records/task-a/probe.sh 7405c99 eager
 ```
 
-`fork_isolation`、`cow_multi`、`cow_wait`、`cow_readonly` 已编译成用户 ELF，`readelf` 确认 `cow_readonly` 的目标在 R/E 段。两阶段的干净构建和官方 `make grade` 都因 C2 的 `sys_exit`、`sys_fork` 等处理函数未声明而中止。用户态系统调用到退出的全链路、只读例程被实际终止以及整机 `init check memory pass.` 仍需 C2 合入后复测。探针使用 QEMU 直接采集 PTE、PPN 和 trapframe，没有用 GDB 单独录制。
+`fork_isolation`、`cow_multi`、`cow_wait`、`cow_readonly` 已编译成用户 ELF，`readelf` 确认 `cow_readonly` 的目标在 R/E 段。任务 A 阶段的整机评分曾因 C2 的 `sys_exit`、`sys_fork` 等处理函数未声明而中止。后来 C2 合入，整机复测已覆盖系统调用到退出的全链路、只读例程被终止以及 `init check memory pass.`。这里的页级探针使用 QEMU 直接采集 PTE、PPN 和 trapframe。 [整机复测与复现步骤](lab5-reproduction.md#3-扩展用例与系统调用探针)
 
 ## 使用的输入与调试记录
 
