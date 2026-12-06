@@ -58,6 +58,10 @@ struct proc_struct
     int exit_code;                          // exit code (be sent to parent proc)
     uint32_t wait_state;                    // waiting state
     struct proc_struct *cptr, *yptr, *optr; // relations between processes
+    //parent 指向父进程
+    //cptr	指向最年轻的子进程 child-ptr
+    //yptr	指向较年轻的相邻兄弟进程 younger-ptr
+    //optr	指向较年长的相邻兄弟进程 older-ptr
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown

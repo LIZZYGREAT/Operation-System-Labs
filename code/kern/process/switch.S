@@ -33,4 +33,5 @@ switch_to:
     ld s9,  88(a1)
     ld s10, 96(a1)
     ld s11, 104(a1)
+    // ret 跳到从目标 context（a1 所指）恢复的 ra，initproc 首次运行时是 forkret。
     ret

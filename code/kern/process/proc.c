@@ -86,6 +86,7 @@ void switch_to(struct context *from, struct context *to);
 
 //lab5 function2 2412712 update alloc_proc
 
+// 分配进程控制块，并初始化调度状态、内核页表和链表节点。
 static struct proc_struct *
 alloc_proc(void)
 {
@@ -206,6 +207,8 @@ get_pid(void)
 // forkret -- the first kernel entry point of a new thread/process
 // NOTE: the addr of forkret is setted in copy_thread function
 //       after switch_to, the current proc will execute here.
+// 首次切换使用 copy_thread 构造的 context.ra。forkrets 从 a0 取得
+// trapframe 地址、写入 sp，再跳到 __trapret 恢复寄存器并执行 sret。
 static void
 forkret(void)
 {
@@ -259,7 +262,7 @@ kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
     tf.gpr.s0 = (uintptr_t)fn;
     tf.gpr.s1 = (uintptr_t)arg;
     tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
-    tf.epc = (uintptr_t)kernel_thread_entry;
+    tf.epc = (uintptr_t)kernel_thread_entry; // 首次 sret 从 kernel_thread_entry 开始执行。
     return do_fork(clone_flags | CLONE_VM, 0, &tf);
 }
 
@@ -894,11 +897,14 @@ proc_init(void)
     idleproc->pid = 0;
     idleproc->state = PROC_RUNNABLE;
     idleproc->kstack = (uintptr_t)bootstack;
-    idleproc->need_resched = 1;
+    idleproc->need_resched = 1; // 让 cpu_idle 进入调度器。
     set_proc_name(idleproc, "idle");
     nr_process++;
-    current = idleproc;
+    current = idleproc; // idleproc 接管启动时已有的内核执行流。
 
+    // kernel_thread 先为 init_main 和参数准备 trapframe，再交给 do_fork。
+    // do_fork 分配 PCB 和内核栈、处理地址空间，经 copy_thread 构造初始
+    // trapframe 与 context.ra/sp，最后登记父子关系并将线程置为可运行。
     int pid = kernel_thread(init_main, "Hello world!!", 0);
     if (pid <= 0)
     {
@@ -916,7 +922,7 @@ cpu_idle(void)
 {
     while (1)
     {
-        if (current->need_resched)
+        if (current->need_resched) // 发现重新调度标记时调用 schedule。
         {
             schedule();
         }
@@ -938,8 +944,21 @@ proc_run(struct proc_struct *proc)
 
     uintptr_t satp_value = ((uintptr_t)SATP_MODE_SV39 << 60) |
                            (proc->pgdir >> RISCV_PGSHIFT);
-    write_csr(satp, satp_value);
-    flush_tlb();
+    write_csr(satp, satp_value); // 装入目标进程页表根的 PPN，用户进程可使用不同的页表根。
+    flush_tlb(); // 切换页表后刷掉缓存的地址翻译。
+    // 保存原进程的 context 并恢复目标进程的 context。首次运行时恢复的是
+    // copy_thread 预先构造的 context，此后恢复的是上次切出时保存的值。
     switch_to(&prev->context, &proc->context);
     local_intr_restore(intr_flag);
 }
+
+/*
+ * idleproc 切到 initproc 的首次执行路径：
+ *   proc_init → kernel_thread/do_fork → copy_thread 准备 trapframe 和初始 context
+ *   cpu_idle → schedule → proc_run → switch_to 保存 idleproc 并恢复 initproc 的 context
+ *   switch_to 的 ret 从 initproc 的 context.ra 进入 forkret
+ *   forkret → forkrets 把 sp 指向 trapframe → __trapret 恢复寄存器并执行 sret
+ *   sret 从 tf.epc 进入 kernel_thread_entry，把 s1 中的参数放入 a0，再用 jalr s0 调用 init_main
+ * 思考：首次运行必须准备返回地址和寄存器状态。这里通过 context 和 trapframe
+ * 完成这两步，也可以通过其他启动约定组织这些状态。
+ */

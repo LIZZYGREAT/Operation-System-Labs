@@ -34,6 +34,20 @@
      void check_pgfault(void);
 */
 
+/*
+ * 虚拟内存管理分成两层：
+ *   mm_struct（mm）描述一个进程的地址空间，管理该空间里的 VMA 和页表；
+ *   vma_struct（vma）描述一段连续、用途和访问权限相同的虚拟地址范围。
+ *
+ * Lab5 使用按 VMA 起始地址递增排列的 mm->mmap_list。查找地址时先检查 mmap_cache，
+ * 未命中再顺序遍历链表。插入时检查相邻区域，因此不同 VMA 不会重叠，
+ * 但前一区域的 vm_end 可以等于后一区域的 vm_start。
+ *
+ * 本文件实现 mm/VMA 的基本生命周期与查找，并通过 check_vma_struct 验证
+ * 插入顺序、地址范围边界和重复查找。写时复制的缺页异常从 trap.c 分派到
+ * 本文件的 cow_resolve_write。
+ */
+
 static void check_vmm(void);
 static void check_vma_struct(void);
 
@@ -85,7 +99,10 @@ find_vma(struct mm_struct *mm, uintptr_t addr)
         {
             bool found = 0;
             list_entry_t *list = &(mm->mmap_list), *le = list;
-            while ((le = list_next(le)) != list)
+            //*le = list是指，le和list共同指向mm->mmap_list的地址，如果解引用，修改mm->mmap_list的值，那么*list和*le都会变
+            //但如果是改变le指向的地址，list并不会变，list和le是两个独立的变量。
+            //同时批注一下：对于二级指针，是存放一级指针的地址，一般用途为通过函数void foo(int **ptr)实现修改ptr指向的一级指针的地址。
+            while ((le = list_next(le)) != list) // list是哨兵，所以不需要检查这一个节点
             {
                 vma = le2vma(le, list_link);
                 if (vma->vm_start <= addr && addr < vma->vm_end)
@@ -121,12 +138,14 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
 {
     assert(vma->vm_start < vma->vm_end);
     list_entry_t *list = &(mm->mmap_list);
+    // le_prev 最终指向新区域应插入位置的前一个节点；链表头代表哨兵节点。
     list_entry_t *le_prev = list, *le_next;
 
     list_entry_t *le = list;
     while ((le = list_next(le)) != list)
     {
-        struct vma_struct *mmap_prev = le2vma(le, list_link);
+        struct vma_struct *mmap_prev = le2vma(le, list_link); //找到第一个start不超过(希望插入的vma)的对应的vma
+        //从而开始比较 前一个的end<=vma.start,后一个的.start >=vma.end
         if (mmap_prev->vm_start > vma->vm_start)
         {
             break;
@@ -137,11 +156,11 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     le_next = list_next(le_prev);
 
     /* check overlap */
-    if (le_prev != list)
+    if (le_prev != list) //如果le_prev 是哨兵，说明要插在头节点，那么就只需要检查和第一个le是否重叠
     {
         check_vma_overlap(le2vma(le_prev, list_link), vma);
     }
-    if (le_next != list)
+    if (le_next != list) //如果le_next 是哨兵，那么说明要插在尾节点，那么就只需要检查和当前的尾le是否重叠
     {
         check_vma_overlap(vma, le2vma(le_next, list_link));
     }
@@ -149,13 +168,14 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     vma->vm_mm = mm;
     list_add_after(le_prev, &(vma->list_link));
 
-    mm->map_count++;
+    mm->map_count++; // 已登记 VMA 的数量。
 }
 
-// mm_destroy - free mm and mm internal fields
+// 释放地址空间描述符及其拥有的全部 VMA 描述符。
+// 映射和下级页表由 exit_mmap 清理，页表根由 put_pgdir 释放。
 void mm_destroy(struct mm_struct *mm)
 {
-    assert(mm_count(mm) == 0);
+    assert(mm_count(mm) == 0); //只有当mm_count为0时，才可以destroy
 
     list_entry_t *list = &(mm->mmap_list), *le;
     while ((le = list_next(list)) != list)
@@ -181,6 +201,11 @@ int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
     int ret = -E_INVAL;
 
     struct vma_struct *vma;
+    /*
+    1. (vma = find_vma(mm, start)) != NULL 先查找包含 start 的 VMA，命中时把结果赋给 vma，(vma->vm_start <= start < vma->vm_end)
+    2. 命中时，vma->vm_start <= start < end，右边的 end > vma->vm_start 必然成立。此时 goto out 返回 ret 的初始值 -E_INVAL。
+    3. 没命中时，执行 ret = -E_NO_MEM，为下一步 vma_create() 预设失败返回值。
+    */
     if ((vma = find_vma(mm, start)) != NULL && end > vma->vm_start)
     {
         goto out;
@@ -414,12 +439,14 @@ out:
 
 // vmm_init - initialize virtual memory management
 //          - now just call check_vmm to check correctness of vmm
+// 虚拟内存管理模块初始化入口；当前主要运行 VMA 链表的正确性自检。
 void vmm_init(void)
 {
     check_vmm();
 }
 
 // check_vmm - check correctness of vmm
+// 汇总 VMM 自检项目；缺页处理自检目前未启用。
 static void
 check_vmm(void)
 {
@@ -439,6 +466,7 @@ check_vma_struct(void)
     struct mm_struct *mm = mm_create();
     assert(mm != NULL);
 
+    // 先逆序插入一批区域，再继续插入更高地址的区域，以验证插入会排序。
     int step1 = 10, step2 = step1 * 10;
 
     int i;
@@ -456,6 +484,7 @@ check_vma_struct(void)
         insert_vma_struct(mm, vma);
     }
 
+    // 检查链表中的区域按起始地址递增排列，且每个区域的边界正确。
     list_entry_t *le = list_next(&(mm->mmap_list));
 
     for (i = 1; i <= step2; i++)
@@ -466,6 +495,7 @@ check_vma_struct(void)
         le = list_next(le);
     }
 
+    // 每段区域前两个地址应命中；vm_end 及其后的空隙地址都不属于该 VMA。
     for (i = 5; i <= 5 * step2; i += 5)
     {
         struct vma_struct *vma1 = find_vma(mm, i);
@@ -483,6 +513,7 @@ check_vma_struct(void)
         assert(vma2->vm_start == i && vma2->vm_end == i + 2);
     }
 
+    // 第一个 VMA 起点之前的地址没有对应区域。
     for (i = 4; i >= 0; i--)
     {
         struct vma_struct *vma_below_5 = find_vma(mm, i);
