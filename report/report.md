@@ -9,8 +9,8 @@
 | 实验名称 | Lab5 用户程序 |
 | 小组成员 | 2412700 甘文杰、2412712 王子楸、2413318 向宇航 |
 | 收尾验收日期 | 2026-12-06（Asia/Shanghai） |
-| 核对分支 | `work/lab5/yuhang/finialize`，文档整理前为 `e8f79dc` |
-| 最终验收代码 | `92cc39a`，与整理前分支的 `code/` 一致 |
+| 报告核对版本 | `work/lab5/yuhang/finialize` 合并 `lab5` 后的提交 `c676077` |
+| 收尾实测版本 | `92cc39a`，与 `c676077` 的源码差异限于注释和空白 |
 | 课程评分 | 普通 fork 和默认 COW 各两轮 `130/130` |
 
 ### 小组分工
@@ -50,7 +50,11 @@
 
 ## 三、实验整体逻辑分析
 
-`proc_init` 令 `idleproc` 创建运行 `init_main` 的内核线程，并由 `init_main` 创建 `user_main`。后者装入镜像中预置的 ELF，建立页表和用户陷阱帧，经 `forkrets → __trapret → sret` 进入 U 态。用户程序随后用 `ecall` 请求内核服务。fork 产生可独立调度的子进程，exec 替换进程映像。退出者释放用户地址空间并发布退出状态，等待者取得退出码并回收内核栈和 PCB。
+`proc_init` 将启动执行流登记为 `idleproc`，再通过 `kernel_thread` 和 `do_fork` 创建 `initproc`。`copy_thread` 将初始陷阱帧放到新线程的内核栈顶，并把 `forkret` 设为初始上下文的返回地址。`cpu_idle` 看到重新调度标记后调用 `schedule`，由调度器选中可运行的 `initproc`。`proc_run` 把目标页表根写入 `satp` 并刷新 TLB，再由 `switch_to` 保存 idle 的上下文、恢复 init 的初始上下文。 [进程初始化与切换](../code/kern/process/proc.c) · [调度器](../code/kern/schedule/sched.c)
+
+`switch_to` 的 `ret` 进入 `forkret`。`forkrets` 将 SP 指向陷阱帧，经 `__trapret` 恢复寄存器后，`sret` 在 S 态进入 `kernel_thread_entry`。线程入口把 `s1` 中的参数移入 `a0`，通过 `jalr s0` 调用 `init_main`。 [内核线程入口](../code/kern/process/entry.S) · [陷阱恢复入口](../code/kern/trap/trapentry.S)
+
+`init_main` 创建 `user_main`。后者装入镜像中预置的 ELF，建立页表和用户陷阱帧，经 `forkrets → __trapret → sret` 进入 U 态。用户程序随后用 `ecall` 请求内核服务。fork 产生可独立调度的子进程，exec 替换进程映像。退出者释放用户地址空间并发布退出状态，等待者取得退出码并回收内核栈和 PCB。
 
 | 阶段 | 代码与集成顺序 |
 | --- | --- |
@@ -72,6 +76,10 @@
 | Lab2 `ba88bea` | 恢复 First-Fit 分配、拆分与合并，从设备树取得物理内存范围，预留内核和页描述符后登记空闲页。 |
 | Lab3 `007a2b9` | 恢复异常分派、时钟重设和陷阱帧入口。S 态的软件断点和非法指令按实际指令宽度推进 PC。 |
 | Lab4 `ea846f5` | 恢复 Sv39 页表项插入与移除、PCB 和内核线程初始化、轮转调度与 `switch_to`，使用 Lab5 的父子链登记接口。 |
+
+- **物理内存初始化**　`page_init` 取设备树内存末端与内核直接映射上界中的较低地址，并向下按页对齐，在内核结束地址之后按页对齐放置 `Page` 描述符，再把描述符之后的完整空闲页交给 First-Fit。 [物理页初始化](../code/kern/mm/pmm.c)
+- **Sv39 查找与映射**　`get_pte` 按 VPN 逐级查找，按需补齐下级页表，遇到上级大页叶子时停止。`page_insert` 在末级 PTE 写入物理页号和权限，更新映射引用数并使对应的 TLB 项失效。 [页表操作](../code/kern/mm/pmm.c)
+- **虚拟内存区域**　`mm_struct` 持有页表根和按起始地址排序的 VMA 链表。每个 VMA 描述左闭右开区间 `[vm_start, vm_end)` 及访问权限。`find_vma` 先检查最近命中的区域，未命中再遍历链表。插入时检查相邻区间是否重叠。 [VMA 结构](../code/kern/mm/vmm.h) · [查找与插入](../code/kern/mm/vmm.c)
 
 `SAVE_ALL` 通过 `csrrw sp, sscratch, sp` 交换栈指针。U 态进入时取得内核栈顶并保存用户栈指针。S 态进入时读回原内核栈指针。保存现场后清零 `sscratch`，并把帧地址交给 `trap`。`RESTORE_ALL` 用保存的 SPP 决定 `sscratch` 的值。返回 S 态时为 0，返回 U 态时为陷阱帧末端的内核栈顶。`forkrets` 切换栈前关闭 SIE，`RESTORE_ALL` 在恢复现场期间保持 SIE 关闭，最后由 `sret` 根据 SPIE 恢复中断状态。
 
@@ -107,6 +115,8 @@ C1 探针发现 `exit_range` 释放空页表后可能误删仍有其他映射的
 | `do_exit` | 保护 idle 和 init。退出者切换到内核页表，按 mm 引用数释放用户映像，登记退出码并转为 `PROC_ZOMBIE`。唤醒等待的父进程，把子进程交给 init。切走后由等待者释放其内核栈和 PCB。 |
 | `do_yield` | 设置当前进程的 `need_resched`。用户态陷阱返回路径据此调度。时钟中断也会请求调度，使忙等进程能够被抢占。 |
 | `do_kill` | 查找目标，设置 `PF_EXITING` 并唤醒可中断等待者。目标在等待、首次调度或返回用户态时检查标志并以 `-E_KILLED` 退出。 |
+
+PCB 的 `parent` 指向父进程，`cptr` 指向子进程链首，`yptr` 和 `optr` 分别指向链中较新和较旧的相邻兄弟。等待任意子进程时，`do_wait(0, ...)` 从 `cptr` 沿 `optr` 查找僵尸进程，取出退出码后摘链回收。父进程退出时，`do_exit` 将其子进程逐个接入 `initproc` 的子链，并更新父指针。 [进程关系与回收源码](../code/kern/process/proc.c)
 
 `exit` 通过退出码和重复等待检查回收顺序，`spin` 验证抢占与终止，`waitkill` 验证终止处于等待的父进程以及孤儿回收。 [进程控制与用例](c2-c3.md) · [最终串口结果](records/closeout-results.txt)
 
@@ -218,6 +228,8 @@ make qemu
 
 ### 5.3 分支任务 · 单 GDB、双 GDB 与 TCG
 
+表中 `console_write` 一列来自收尾提交 `92cc39a` 的单 GDB 与双 GDB 实测。 [收尾调试摘录](records/closeout-results.txt)
+
 | 观察点 | C2/C3 的 `putc('H')` | 收尾的 `console_write` |
 | --- | --- | --- |
 | 用户 `ecall` | PC `0x8000aa`，`a0=30`，`a1=0x48`，SP `0x7ffffef0` | PC `0x800134`，`a0=29`，`a1=0x7ffffe50`，`a2=15`，SP `0x7ffffdc0` |
@@ -248,7 +260,7 @@ make qemu
 | C2/C3 | 按 RV64 ABI、调度和父子状态约定接口，按同一次调用的 PC 对齐宿主和客体停点。 | 改用显式寄存器传参。评分日志中的 `90.9s` 和重复 ticks 对应首次构建未启用结束点，从评分入口传入既有宏。GDB 断点改到客体进入 S 态后布置。 |
 | 收尾 | 保留原课程评分，以原始串口、退出状态和内存检查判定失败。 | 两种模式的 `exit` 输出都出现父子字符交错。逐字符陷入改为有界批量输出，使用相同评分复验并核对返回字节数。 |
 
-[完整提示词、原始请求与协作记录](prompt.md)
+合并后的任务 A 文档保留了 A1 普通 fork 和 A2 写时复制的结构化提示词，并纳入 A 组交叉验证要求。交叉验证把 B 的 ELF 装载和等待回收、C 的系统调用和进程控制与 A 的两种复制模式串起来，重点核对父子返回值、退出码、COW 下的用户内存写回和资源回收。 [提示词汇总](prompt.md) · [任务 A 原始请求](prompt/prompt_wenjie.md#task-a-original) · [交叉验证提示词](prompt.md#lab5-a交叉验证提示词) · [A 组实测](task-a.md#验证结果)
 
 ### 6.2 与操作系统原理的对应
 
