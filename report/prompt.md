@@ -6,6 +6,8 @@ C1 的历史回填来源、失败输出和适配过程见 [C1 复现记录](c1-r
 
 ## 任务 A · 甘文杰
 
+甘文杰的原始请求包含任务分支、学号批注和分段提交要求，并补充了仓库位置。 [原始请求与位置补充](prompt/prompt_wenjie.md#task-a-original) · [任务 A 实施方案](records/task-a/spec.md)
+
 ### Lab5 A1：用户进程复制提示词
 
 负责人：甘文杰；学号：2412700。
@@ -276,6 +278,10 @@ void exception_handler(struct trapframe *tf);
 
 检查完成后记录所检查的提交或分支、相关文件、测试命令及结果。重点说明 B 的程序加载及等待回收、C 的系统调用及进程控制能否与 A 的普通 fork 和 COW 正确衔接。若发现问题，分别列出所属模块和复现依据，再由小组讨论处理，最终将交叉验证记录交给负责总报告和集成验证的成员。
 
+### A 组协作与验证记录
+
+首次编译发现 `copy_to_user()` 使用了未定义的 `MIN`，改为显式计算页内复制长度。普通 fork 探针验证了父子数据隔离。COW 探针进一步覆盖首次写入分离、父页降权后的 TLB 行为、跨页写回和分配失败回滚。 [任务 A 验证结果](task-a.md#验证结果) · [原始测试输出](records/task-a/results.txt)
+
 ## 任务 B1 · 王子楸
 
 [PROMPT]
@@ -360,6 +366,14 @@ int do_wait(int pid, int *code_store);
 
 [来源](prompt/prompt_ziqiu.md)
 
+## 任务 B2 · 王子楸
+
+以同一次构建生成的 `hello` ELF 为样本，用 `nm` 定位内嵌文件在镜像中的偏移，并在 QEMU 暂停于复位入口时检查对应物理地址的 ELF 魔数。完整 ELF 随内核镜像预加载到物理内存。之后 `load_icode()` 才把 `PT_LOAD` 段装入用户地址空间。用 `readelf` 核对入口，再用 GDB 比较 `sret` 前的 `sepc` 和进入 U 态后的 PC。 [B2 预加载复现与实测](challenge2.md)
+
+## 任务 C1 · 向宇航
+
+从 Lab2、Lab3 和 Lab4 回填物理页管理、陷阱入口、Sv39 页表、内核线程及调度。页表回收探针发现 `exit_range()` 会影响相邻映射，补上上级目录检查后，独立验证版本 `e34c7a6` 的 S/U 态异常返回探针连续三次通过。 [C1 回填与复现记录](c1-reproduction.md)
+
 ## 任务 C2/C3 · 向宇航
 
 由向宇航（2413318）负责。以下提示词根据本次任务和确认后的实施方案整理，用于指导实现和验证。
@@ -428,3 +442,9 @@ int do_wait(int pid, int *code_store);
 按确认后的方案，Codex 增加有界的批量写入、用户输出缓冲和逐页的用户读取检查。用原评分验证普通 fork 和 COW 各连续两轮，再跟踪 `hello` 首次批量输出的 U → S → U 往返。复现时从当前 ELF 推导地址。GDB 在宿主侧用 `generate_exception` 捕捉被内联的 `trans_ecall` 路径，在客体侧进入 S 态后才布置内核断点。
 
 [最终运行与调试命令](lab5-reproduction.md) · [实测结果](records/closeout-results.txt)
+
+### 合并记录
+
+本次处理当前工作分支与 `lab5` 的提示词冲突，以 `lab5` 的结构化提示词为底稿，补回任务 A 原始请求和验证索引，以及 B2、C1 的复现摘要。
+
+合入的源码注释补充了物理页初始化、Sv39 页表查找与映射、VMA 管理、进程亲属关系和调度。首次运行路径从 `idleproc` 调度到 `initproc`，经 `switch_to` 恢复初始上下文，再经 `forkret`、`forkrets` 和 `sret` 进入 `kernel_thread_entry`，最终调用 `init_main`。源码变更限于注释和空白。

@@ -1,34 +1,32 @@
-# Lab5 B1 实现提示词
+# Lab5 B1/B2 用户程序装载与预加载提示词
 
-[PROMPT]
+负责人：王子楸（2412712）。以下为根据 Lab5 实现整理的模拟提示词。
 
-**任务**
+## B1 首个用户程序与子进程回收
 
-在当前 Lab5 工作分支实现 B1「创建和加载第一个用户进程，以及等待回收子进程」。以 `report/requirement.md` 的「功能模块二」和「第一次进入用户态」为规格依据，以 `report/division.md` 为协作范围。目标是让 `init_main` 创建的 `user_main` 从内核线程转换为用户进程，从 ELF 入口开始执行，并由父进程等待和回收。
+### [PROMPT]
 
-**操作要求**
+#### 任务
 
-直接修改 `code/kern/process/proc.c` 中 B1 对应的位置，复用 C1 已有的进程初始化、内核线程和异常返回代码。保留课程注释和模块标记，将 B1 位置的 `YOUR CODE` 替换为 `<学号>`。A 负责 fork 和 COW，C 负责系统调用分发、`sys_wait` 和 `do_exit`，按现有接口与它们对接。若当前分支尚缺联调依赖，说明具体缺项和受影响的验证。
+请完成 Lab5 模块二，让 `init_main()` 创建的 `user_main()` 能从内核线程切换为用户进程，装载镜像内嵌的 ELF，从入口执行。实现父进程等待退出的直接子进程，并取得退出码和回收资源。
 
-**输出要求**
+#### 操作要求
 
-完成实际文件修改后，汇报关键改动、执行过的验证命令和实际结果。记录遇到的错误、定位依据和修正过程，供实验报告使用。
+在 `lab5_ziqiu_b1b2` 的 `code/kern/process/proc.c` 补齐 B1，实现时保留课程标记并填写学号 `2412712`。沿用已有 PCB 初始化与内核线程入口，和 A 的 `do_fork()`、C 的 `sys_wait()` 与 `do_exit()` 按现有接口对接。
 
-[RELY]
+#### 输出要求
 
-- `proc.c`、`proc.h` 和 `entry.S` 定义进程结构、父子链、PID 哈希、内核线程入口及 `forkrets`。当前 `alloc_proc` 和 `kernel_thread` 已有 C1 基线，先核对其行为，再补充必要的 Lab5 适配。
-- `trapentry.S` 已提供 `forkrets → __trapret → sret` 路径。核对陷阱帧在内核栈顶的布局、`sstatus` 和 `sscratch` 的约定。
-- `elf.h` 定义 `elfhdr`、`proghdr`、`ELF_PT_LOAD` 和段权限。`vmm.*`、`pmm.*`、`memlayout.h` 提供 VMA、页表、物理页、用户地址范围和用户内存访问检查。以仓库中的函数签名及地址类型为准。
-- `proc.c` 中的 `KERNEL_EXECVE`、`KERNEL_EXECVE2` 和 `code/Makefile` 的 `build-%` 规则约定了内嵌程序的选择方式。核对 `TEST`、`TESTSTART`、`TESTSIZE` 以及评分脚本依赖的输出。
-- `do_wait` 与 C 的 `do_exit` 按 `PROC_ZOMBIE`、`exit_code`、`WT_CHILD`、`PF_EXITING` 和父子链协作。参考 `code/tools/test_lab5.c`、`code/tools/grade.sh` 和 `code/user/exit.c` 确认外部行为。
+交付可运行的装载与回收代码。用 `hello` 验证首次进入用户态，用 `testbss` 验证 BSS 清零，用 `exit` 验证退出码、重复等待和回收。若 A/C 尚未具备，在记录中注明对应的测试依赖和实际验证范围。
 
-[GUARANTEE]
+### [RELY]
 
-完成或核对以下接口，保持已有函数签名和调用约定：
+- 启动链路是 `init_main → user_main → kernel_execve → do_execve → load_icode`。加载成功后复用 `forkrets → __trapret → sret`。
+- `elf.h` 给出 ELF 头、`PT_LOAD` 和段权限。`KERNEL_EXECVE` 选择默认内嵌程序，`KERNEL_EXECVE2` 接收 `make build-<program>` 提供的镜像符号。
+- 父子链和 PID 哈希用于定位直接子进程。`PROC_ZOMBIE`、`WT_CHILD`、`PF_EXITING` 与退出路径配合，`copy_to_user()` 用于写回退出码。
+
+### [GUARANTEE]
 
 ```c
-static struct proc_struct *alloc_proc(void);
-int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags);
 static int init_main(void *arg);
 static int user_main(void *arg);
 static int kernel_execve(const char *name, unsigned char *binary, size_t size);
@@ -37,45 +35,46 @@ static int load_icode(unsigned char *binary, size_t size);
 int do_wait(int pid, int *code_store);
 ```
 
-[SPECIFICATION]
+### [SPECIFICATION]
 
-## alloc_proc / kernel_thread
+#### 首次进入用户态与映像替换
 
-- 核对新 PCB 的初态、无效 PID、默认内核页表、链表节点、`mm`、等待状态和父子关系字段。
-- 按 `kernel_thread_entry` 的寄存器约定传入函数和参数。保留内核线程从 S 态入口启动、通过 `do_fork` 创建的行为。用户程序的 U 态执行上下文由加载路径建立。
+- **Pre-Condition**　内核线程能正常启动。其初始栈指针应让函数栈在预留的陷阱帧以下增长，使 `kernel_execve()` 可以填写内核栈顶的帧。
+- **Post-Condition**　校验 ELF 头、程序头表和段范围，按 `PT_LOAD` 的权限映射并复制数据，清零文件内容未覆盖的内存。建立带未映射保护页的用户栈，将入口和用户栈顶写入陷阱帧，切换页表后用 `sret` 进入 U 态。
+- **Case**　已有用户映像时，在释放旧地址空间前先将程序名和用户提供的 ELF 拷入内核。有效映像替换成功后保留 PID。参数检查失败时返回错误，开始加载后失败时清理已分配资源并走退出路径。
 
-## init_main / user_main
+#### `do_wait()`
 
-- `init_main` 创建 `user_main` 内核线程并处理创建失败。随后循环等待并回收子进程，直至没有可等待的子进程。
-- `user_main` 通过现有宏选择镜像内嵌的 ELF。支持默认程序和 `make build-<program>` 指定的程序，保留评分脚本依赖的启动、退出和内存检查输出。内存检查应建立在真实的回收结果上。
+- **Pre-Condition**　`pid == 0` 表示等待任意直接子进程，正 PID 表示等待指定的直接子进程。退出码指针允许为 `NULL`。
+- **Post-Condition**　子进程退出后，先按需写回退出码，再解除 PID 哈希和父子链，释放内核栈与 PCB。写回失败时保留僵尸进程，允许重试。没有匹配的直接子进程以及负 PID 返回 `-E_BAD_PROC`。
+- **Requirements**　在同一中断保护范围内检查子进程状态并转入 `WT_CHILD`，恢复执行后重新检查状态和 `PF_EXITING`。
 
-## kernel_execve
+## B2 用户程序何时被预加载
 
-- 在当前进程内核栈顶准备可供 `do_execve` 和异常返回路径使用的 `trapframe`。加载成功后，通过已有 `forkrets` 进入 `__trapret`，由 `sret` 从 ELF 入口进入 U 态。
-- 检查切换陷阱帧时的中断状态和栈布局，保证用户态下次陷入时能切回正确的内核栈。加载失败时按约定处理错误，避免返回到无效的用户上下文。
+### [PROMPT]
 
-## do_execve
+#### 任务
 
-- 按现有约定处理进程名的长度、访问权限和终止符。若需要在销毁旧地址空间后使用调用参数或 ELF 数据，先确认它们在切换后仍然有效。
-- 处理 `current->mm == NULL` 的首次加载，以及已有用户地址空间的映像替换。先切换到安全页表，再按引用计数释放旧地址空间。加载成功后更新进程名，保持 `current->mm`、`current->pgdir` 和实际启用的页表一致。
-- 区分参数校验失败和旧映像已释放后加载失败。后者按实验约定走退出路径。
+请完成 Lab5 Challenge 2。以 `hello` 为例，解释完整 ELF 何时随内核镜像进入物理内存，以及可加载段何时被复制到用户地址空间。
 
-## load_icode
+#### 操作要求
 
-- 检查 ELF 头、程序头表、文件内段范围及用户虚拟地址范围。按 `ELF_PT_LOAD` 建立 VMA 和页映射，处理跨页及非页对齐的段，按段权限映射用户页。复制文件数据并将 `p_memsz` 超出 `p_filesz` 的区域清零。
-- 建立用户栈，设置陷阱帧的 `epc` 为 ELF 入口、`sp` 为用户栈顶，并正确设置 `sstatus`，使 `sret` 进入 U 态。用仓库的页表和 TLB 接口完成切换。
-- 格式错误或内存分配失败时，按本次已取得的资源回滚页面、页表和 `mm`，避免留下半初始化的进程映像。
+从 `Makefile`、启动加载参数和 B1 装载链路取证，分析同一次构建生成的文件和符号。用本次构建实际得到的地址。
 
-## do_wait
+#### 输出要求
 
-- `pid == 0` 等待任意直接子进程，`pid > 0` 等待指定的直接子进程。负 PID、非子进程或没有可等待子进程时，按实验约定返回 `-E_BAD_PROC`。
-- `code_store` 可以为 `NULL`。非空时，按调用者地址空间检查写入权限。写回失败时保留僵尸子进程，允许调用者重试。
-- 有匹配子进程但尚未退出时，以 `WT_CHILD` 进入等待。保证检查子进程状态和进入睡眠之间不会丢失唤醒。调度返回后重新检查子进程状态，并按 `PF_EXITING` 约定处理被终止的等待者。
-- 找到僵尸子进程后写回退出码，在所需的中断保护下解除 PID 哈希和进程链关系，再释放其内核栈和 PCB。成功返回 `0`，再次等待同一子进程应失败。
+交付一份简明的预加载说明，包含构建和运行观察。说明教学内核采用内嵌 ELF 的原因，以及它与通过文件系统加载程序的区别。
 
-## 验收
+### [RELY]
 
-1. 使用 `hello` 检查启动链。通过 GDB 对照 ELF 入口和 `sret` 前的 `sepc`、SPP、用户栈指针，或提供等效的用户态执行证据。
-2. 使用 `testbss` 检查 ELF 的 BSS 清零，记录与该用例预期相符的输出。
-3. A 的普通 fork 和 C 的 `sys_wait`、`do_exit` 可用后，运行现有 `exit` 用例，验证父进程等待后被唤醒、`waitpid` 取得正确退出码、重复等待失败。检查用户进程退出后的资源回收。
-4. 使用仓库现有构建和评分入口验证。记录实际通过项和被依赖阻塞的项目。
+- 构建时按 `tools/user.ld` 将 `hello` 链接为 `obj/__user_hello.out`。内核链接使用 `--format=binary` 将它嵌入，随后从 `bin/kernel` 生成 `bin/ucore.img`。
+- QEMU loader 将镜像装入物理内存。B1 的 `load_icode()` 从镜像中的 ELF 读取 `PT_LOAD` 段。
+
+### [GUARANTEE]
+
+给出从独立用户 ELF、内嵌镜像到首次 U 态指令的证据链。记录内嵌 ELF 的镜像偏移、物理地址，以及用户 ELF 的虚拟入口。
+
+### [SPECIFICATION]
+
+- **Case 1**　用 `nm` 查找 `_binary_obj___user_hello_out_start` 和 `_binary_obj___user_hello_out_size`，核对镜像偏移及对应内容。让 QEMU 在复位时暂停，检查对应物理地址处的 ELF 魔数。
+- **Case 2**　用 `readelf` 核对用户入口，用 GDB 对照 `sret` 前的 `sepc` 及进入 U 态后的 PC。指出 `load_icode()` 何时解析并映射程序段。

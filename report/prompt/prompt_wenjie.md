@@ -267,3 +267,19 @@ void exception_handler(struct trapframe *tf);
 ### 验收要求
 
 检查完成后记录所检查的提交或分支、相关文件、测试命令及结果。重点说明 B 的程序加载及等待回收、C 的系统调用及进程控制能否与 A 的普通 fork 和 COW 正确衔接。若发现问题，分别列出所属模块和复现依据，再由小组讨论处理，最终将交叉验证记录交给负责总报告和集成验证的成员。
+
+<a id="task-a-original"></a>
+
+# 任务 A 原始请求与位置补充
+
+[任务 A 实施方案原文](../records/task-a/spec.md)
+
+## 原始请求
+
+> 我拉取了远端最新的lab5分支，你帮我进行在本地基于该分支创建work/lab5/wenjie,然后'/home/lenovo/projects/os-lab/workspace/docs/lab5/lab5-task-A-plan.md' 按照该文档进行实现所有与A相关的内容，如果有的部分与其他当前未完成的内容有依赖，那么你就假设已经完成对应的部分，以尽量更好和其他任务衔接的方式完成代码。然后完成的代码的地方进行批注//2412700。此外，禁止改动我队友的代码。每完成一部分及时进行commit。  如果你有不了解的或者不清晰的地方，查看和阅读docs/lab5下的文档，不要猜测和乱写。
+
+## 仓库位置补充
+
+> 仓库在workspace/Operations-System-Labs/下，主要是code目录下的代码。
+
+实际目录名是 `Operation-System-Labs`。继续实施时已有 A1 的两个本地提交，保留用于对照。
