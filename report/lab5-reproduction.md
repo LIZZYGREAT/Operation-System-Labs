@@ -1,5 +1,17 @@
 # Lab5 运行、测试与 GDB 复现
 
+## make grade
+
+每个测试点约 90 秒是课程评分脚本的构建顺序导致的。它首次编译时没启用 DEBUG_GRADE，后续加上这个宏时又没重新编译 trap.c，所以评分脚本等不到结束断点，只能等超时。实验用例本身通常早已跑完。
+
+需要使用下述命令
+
+```bash
+make grade DEFS=-DDEBUG_GRADE
+```
+
+---
+
 以下命令使用 Linux x86_64 和 Bash。每段代码标出执行位置。实测组合是 SiFive RISC-V GCC 10.2.0、客体 GDB 10.1、宿主 GDB 15.1、QEMU 4.1.1 和 QEMU 自带的 OpenSBI。单 GDB 调试 ucore，双 GDB 同时调试 ucore 和模拟它的 QEMU 进程。
 
 ## 1. 准备工具与临时工作区
