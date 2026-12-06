@@ -52,7 +52,6 @@ static void check_vmm(void);
 static void check_vma_struct(void);
 
 // mm_create -  alloc a mm_struct & initialize it.
-// 创建并初始化一个地址空间描述符；此时还没有页表，也没有已登记的 VMA。
 struct mm_struct *
 mm_create(void)
 {
@@ -74,8 +73,6 @@ mm_create(void)
 }
 
 // vma_create - alloc a vma_struct & initialize it. (addr range: vm_start~vm_end)
-// 创建一段虚拟内存区域的描述符，范围采用左闭右开区间 [vm_start, vm_end)。
-// vm_mm 和链表节点在 insert_vma_struct 将该区域挂入地址空间时再设置。
 struct vma_struct *
 vma_create(uintptr_t vm_start, uintptr_t vm_end, uint32_t vm_flags)
 {
@@ -91,8 +88,6 @@ vma_create(uintptr_t vm_start, uintptr_t vm_end, uint32_t vm_flags)
 }
 
 // find_vma - find a vma  (vma->vm_start <= addr <= vma_vm_end)
-// 查找包含 addr 的 VMA；命中条件是 vm_start <= addr < vm_end。
-// mmap_cache 保存上一次命中的区域，连续访问同一范围时可省去链表遍历。
 struct vma_struct *
 find_vma(struct mm_struct *mm, uintptr_t addr)
 {
@@ -104,7 +99,10 @@ find_vma(struct mm_struct *mm, uintptr_t addr)
         {
             bool found = 0;
             list_entry_t *list = &(mm->mmap_list), *le = list;
-            while ((le = list_next(le)) != list)
+            //*le = list是指，le和list共同指向mm->mmap_list的地址，如果解引用，修改mm->mmap_list的值，那么*list和*le都会变
+            //但如果是改变le指向的地址，list并不会变，list和le是两个独立的变量。
+            //同时批注一下：对于二级指针，是存放一级指针的地址，一般用途为通过函数void foo(int **ptr)实现修改ptr指向的一级指针的地址。
+            while ((le = list_next(le)) != list) // list是哨兵，所以不需要检查这一个节点
             {
                 vma = le2vma(le, list_link);
                 if (vma->vm_start <= addr && addr < vma->vm_end)
@@ -127,7 +125,6 @@ find_vma(struct mm_struct *mm, uintptr_t addr)
 }
 
 // check_vma_overlap - check if vma1 overlaps vma2 ?
-// 检查按地址排列的两个相邻 VMA 合法且不重叠；相接的边界是允许的。
 static inline void
 check_vma_overlap(struct vma_struct *prev, struct vma_struct *next)
 {
@@ -137,7 +134,6 @@ check_vma_overlap(struct vma_struct *prev, struct vma_struct *next)
 }
 
 // insert_vma_struct -insert vma in mm's list link
-// 将 VMA 按 vm_start 顺序插入 mm 的链表，并检查它与前后区域没有重叠。
 void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
 {
     assert(vma->vm_start < vma->vm_end);
@@ -148,7 +144,8 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     list_entry_t *le = list;
     while ((le = list_next(le)) != list)
     {
-        struct vma_struct *mmap_prev = le2vma(le, list_link);
+        struct vma_struct *mmap_prev = le2vma(le, list_link); //找到第一个start不超过(希望插入的vma)的对应的vma
+        //从而开始比较 前一个的end<=vma.start,后一个的.start >=vma.end
         if (mmap_prev->vm_start > vma->vm_start)
         {
             break;
@@ -159,11 +156,11 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     le_next = list_next(le_prev);
 
     /* check overlap */
-    if (le_prev != list)
+    if (le_prev != list) //如果le_prev 是哨兵，说明要插在头节点，那么就只需要检查和第一个le是否重叠
     {
         check_vma_overlap(le2vma(le_prev, list_link), vma);
     }
-    if (le_next != list)
+    if (le_next != list) //如果le_next 是哨兵，那么说明要插在尾节点，那么就只需要检查和当前的尾le是否重叠
     {
         check_vma_overlap(vma, le2vma(le_next, list_link));
     }
@@ -174,12 +171,11 @@ void insert_vma_struct(struct mm_struct *mm, struct vma_struct *vma)
     mm->map_count++; // 已登记 VMA 的数量。
 }
 
-// mm_destroy - free mm and mm internal fields
 // 释放地址空间描述符及其拥有的全部 VMA 描述符。
 // 映射和下级页表由 exit_mmap 清理，页表根由 put_pgdir 释放。
 void mm_destroy(struct mm_struct *mm)
 {
-    assert(mm_count(mm) == 0);
+    assert(mm_count(mm) == 0); //只有当mm_count为0时，才可以destroy
 
     list_entry_t *list = &(mm->mmap_list), *le;
     while ((le = list_next(list)) != list)
@@ -205,6 +201,11 @@ int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
     int ret = -E_INVAL;
 
     struct vma_struct *vma;
+    /*
+    1. (vma = find_vma(mm, start)) != NULL 先查找包含 start 的 VMA，命中时把结果赋给 vma，(vma->vm_start <= start < vma->vm_end)
+    2. 命中时，vma->vm_start <= start < end，右边的 end > vma->vm_start 必然成立。此时 goto out 返回 ret 的初始值 -E_INVAL。
+    3. 没命中时，执行 ret = -E_NO_MEM，为下一步 vma_create() 预设失败返回值。
+    */
     if ((vma = find_vma(mm, start)) != NULL && end > vma->vm_start)
     {
         goto out;
