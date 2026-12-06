@@ -791,7 +791,11 @@ do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
             return -E_NO_MEM;
         }
         unsigned char *copy = page2kva(image);
-        memcpy(copy, binary, size);
+        if (!copy_from_user(mm, copy, binary, size, 0))
+        {
+            free_pages(image, image_pages);
+            return -E_INVAL;
+        }
         binary = copy;
 
         current->pgdir = boot_pgdir_pa;

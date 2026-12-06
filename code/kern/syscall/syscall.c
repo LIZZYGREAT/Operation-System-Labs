@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <pmm.h>
 #include <error.h>
+#include <vmm.h>
 
 //lab5 function1 2413318
 
@@ -52,6 +53,31 @@ sys_getpid(uint64_t arg[])
 }
 
 static int
+sys_console_write(uint64_t arg[])
+{
+    const char *source = (const char *)arg[0];
+    size_t len = arg[1];
+    char buffer[CONSOLE_WRITE_MAX];
+
+    if (len == 0)
+    {
+        return 0;
+    }
+    if (len > sizeof(buffer) || current->mm == NULL ||
+        !copy_from_user(current->mm, buffer, source, len, 0))
+    {
+        return -E_INVAL;
+    }
+
+    // The syscall runs on a single hart with supervisor interrupts disabled.
+    for (size_t i = 0; i < len; i++)
+    {
+        cputchar((unsigned char)buffer[i]);
+    }
+    return len;
+}
+
+static int
 sys_putc(uint64_t arg[])
 {
     cputchar((int)arg[0]);
@@ -73,6 +99,7 @@ static int (*const syscalls[])(uint64_t arg[]) = {
     [SYS_yield] = sys_yield,
     [SYS_kill] = sys_kill,
     [SYS_getpid] = sys_getpid,
+    [SYS_console_write] = sys_console_write,
     [SYS_putc] = sys_putc,
     [SYS_pgdir] = sys_pgdir,
 };

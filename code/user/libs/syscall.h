@@ -10,6 +10,7 @@ int sys_exec(const char *name, size_t len, const unsigned char *binary, size_t s
 int sys_yield(void);
 int sys_kill(int64_t pid);
 int sys_getpid(void);
+int sys_console_write(const char *buffer, size_t len);
 int sys_putc(int64_t c);
 int sys_pgdir(void);
 

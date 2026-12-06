@@ -52,6 +52,11 @@ sys_getpid(void) {
 }
 
 int
+sys_console_write(const char *buffer, size_t len) {
+    return syscall(SYS_console_write, (uintptr_t)buffer, len, 0, 0, 0);
+}
+
+int
 sys_putc(int64_t c) {
     return syscall(SYS_putc, c, 0, 0, 0, 0);
 }
