@@ -5,6 +5,7 @@
 #include <memlayout.h>
 #include <mmu.h>
 #include <pmm.h>
+#include <proc.h>
 #include <sbi.h>
 #include <dtb.h>
 #include <stdio.h>
@@ -33,6 +34,50 @@ const struct pmm_manager *pmm_manager;
 static void check_alloc_page(void);
 static void check_pgdir(void);
 static void check_boot_pgdir(void);
+
+//lab5 function1 2413318 (lab6 compat without COW: 2412712)
+void
+print_pgdir(void)
+{
+    struct mm_struct *mm = current->mm;
+    if (mm == NULL)
+    {
+        return;
+    }
+
+    cprintf("User page table for pid %d:\n", current->pid);
+    list_entry_t *head = &mm->mmap_list;
+    for (list_entry_t *entry = list_next(head); entry != head; entry = list_next(entry))
+    {
+        struct vma_struct *vma = le2vma(entry, list_link);
+        uintptr_t start = vma->vm_start;
+        pte_t flags = 0;
+        for (uintptr_t va = start; ; va += PGSIZE)
+        {
+            pte_t *pte = va < vma->vm_end ? get_pte(mm->pgdir, va, 0) : NULL;
+            pte_t next = 0;
+            if (pte != NULL && (*pte & (PTE_V | PTE_U)) == (PTE_V | PTE_U))
+            {
+                next = *pte & (PTE_V | PTE_R | PTE_W | PTE_X);
+            }
+            if (next != flags)
+            {
+                if (flags != 0)
+                {
+                    cprintf("  [%08lx, %08lx) %c%c%c\n", start, va,
+                            flags & PTE_R ? 'r' : '-', flags & PTE_W ? 'w' : '-',
+                            flags & PTE_X ? 'x' : '-');
+                }
+                start = va;
+                flags = next;
+            }
+            if (va == vma->vm_end)
+            {
+                break;
+            }
+        }
+    }
+}
 
 // init_pmm_manager - initialize a pmm_manager instance
 static void init_pmm_manager(void)
@@ -88,6 +133,66 @@ size_t nr_free_pages(void)
 }
 
 //lab2 请补充你在lab2中的代码
+// 根据 DTB 的内存范围和内核结束地址计算 managed_end、npage、page_count，
+// 再确定 descriptors_pa、descriptors_end 和 free_begin。初始化 pages 数组后，
+// 将描述符之后的完整空闲页交给物理页分配器。
+static void page_init(void) {
+    extern char end[];
+    uint64_t memory_base = get_memory_base();
+    uint64_t memory_size = get_memory_size();
+
+    va_pa_offset = PHYSICAL_MEMORY_OFFSET;
+    if (memory_base == 0 || memory_size == 0 ||
+        memory_size > (uint64_t)-1 - memory_base) {
+        panic("page_init: invalid DTB memory range");
+    }
+    uint64_t memory_end = memory_base + memory_size;
+    cprintf("Physical memory from DTB: [0x%016lx, 0x%016lx)\n",
+            memory_base, memory_end);
+
+    uintptr_t kernel_end = PADDR(end);
+    if (memory_base > (KERNBASE - PHYSICAL_MEMORY_OFFSET) ||
+        kernel_end < (KERNBASE - PHYSICAL_MEMORY_OFFSET) || kernel_end > memory_end ||
+        kernel_end > (KERNTOP - PHYSICAL_MEMORY_OFFSET)) {
+        panic("page_init: memory range does not contain the kernel");
+    }
+    uintptr_t managed_end = ROUNDDOWN(
+        memory_end < (KERNTOP - PHYSICAL_MEMORY_OFFSET) ? memory_end : (KERNTOP - PHYSICAL_MEMORY_OFFSET),
+        PGSIZE);
+    if (managed_end <= (KERNBASE - PHYSICAL_MEMORY_OFFSET)) {
+        panic("page_init: no manageable memory");
+    }
+    npage = PPN(managed_end);
+    size_t page_count = npage - nbase;
+    uintptr_t descriptors_pa = ROUNDUP(kernel_end, PGSIZE);
+
+    if (descriptors_pa > managed_end ||
+        page_count > (managed_end - descriptors_pa) / sizeof(struct Page)) {
+        panic("page_init: insufficient memory for Page descriptors");
+    }
+    uintptr_t descriptors_end = descriptors_pa + page_count * sizeof(struct Page);
+    uintptr_t free_begin = ROUNDUP(descriptors_end, PGSIZE);
+    pages = (struct Page *)(descriptors_pa + va_pa_offset);
+    for (size_t i = 0; i < page_count; i++) {
+        pages[i].flags = 0;
+        SetPageReserved(&pages[i]);
+        set_page_ref(&pages[i], 0);
+        pages[i].property = 0;
+        list_init(&pages[i].page_link);
+    }
+
+    cprintf("Managed physical memory end: 0x%016lx\n", managed_end);
+    cprintf("Page descriptors: PA [0x%016lx, 0x%016lx)\n",
+            descriptors_pa, descriptors_end);
+    if (free_begin < managed_end) {
+        size_t free_count = (managed_end - free_begin) / PGSIZE;
+        init_memmap(pa2page(free_begin), free_count);
+        cprintf("Free physical pages: [0x%016lx, 0x%016lx), %lu pages\n",
+                free_begin, managed_end, free_count);
+    } else {
+        cprintf("page_init: no complete free physical pages to register\n");
+    }
+}
 
 // boot_map_segment - setup&enable the paging mechanism
 // parameters
@@ -320,8 +425,107 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 }
 
 //lab4 请补充你在lab4中的代码
+static bool pde_is_leaf(pde_t entry)
+{
+    return (entry & PTE_V) && (entry & (PTE_R | PTE_W | PTE_X));
+}
+
+int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
+{
+    if (pgdir == NULL || page == NULL)
+    {
+        return -E_INVAL;
+    }
+    ppn_t ppn = page2ppn(page);
+    pde_t pde1 = pgdir[PDX1(la)];
+    if (pde_is_leaf(pde1))
+    {
+        return -E_INVAL;
+    }
+    if (pde1 & PTE_V)
+    {
+        pde_t *directory = KADDR(PDE_ADDR(pde1));
+        if (pde_is_leaf(directory[PDX0(la)]))
+        {
+            return -E_INVAL;
+        }
+    }
+    pte_t *ptep = get_pte(pgdir, la, 1);
+    if (ptep == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    page_ref_inc(page);
+    if (*ptep & PTE_V)
+    {
+        struct Page *mapped_page = pte2page(*ptep);
+        if (mapped_page == page)
+        {
+            page_ref_dec(page);
+        }
+        else
+        {
+            page_remove_pte(pgdir, la, ptep);
+        }
+    }
+    *ptep = pte_create(ppn, perm);
+    tlb_invalidate(pgdir, la);
+    return 0;
+}
+
+void page_remove(pde_t *pgdir, uintptr_t la)
+{
+    pte_t *ptep = get_pte(pgdir, la, 0);
+    if (ptep != NULL)
+    {
+        page_remove_pte(pgdir, la, ptep);
+    }
+}
 
 //lab5 请补充你在lab5中的代码
+//lab5 function3 2412700 (lab6 compat without COW: 2412712)
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    if (to == NULL || from == NULL || to == from ||
+        start % PGSIZE != 0 || end % PGSIZE != 0 || !USER_ACCESS(start, end))
+    {
+        return -E_INVAL;
+    }
+
+    (void)share;
+    for (uintptr_t va = start; va < end; va += PGSIZE)
+    {
+        pte_t *src = get_pte(from, va, 0);
+        if (src == NULL || !(*src & PTE_V))
+        {
+            continue;
+        }
+
+        uint32_t perm = *src & (PTE_U | PTE_R | PTE_W | PTE_X);
+        pte_t *dst = get_pte(to, va, 0);
+        if (!(perm & PTE_U) || !(perm & (PTE_R | PTE_X)) ||
+            ((perm & PTE_W) && !(perm & PTE_R)) ||
+            (dst != NULL && (*dst & PTE_V)))
+        {
+            return -E_INVAL;
+        }
+
+        struct Page *old = pte2page(*src);
+        struct Page *page = alloc_page();
+        if (page == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        memcpy(page2kva(page), page2kva(old), PGSIZE);
+        int ret = page_insert(to, page, va, perm);
+        if (ret != 0)
+        {
+            free_page(page);
+            return ret;
+        }
+    }
+    return 0;
+}
 
 
 

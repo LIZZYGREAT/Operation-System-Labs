@@ -203,6 +203,27 @@ out:
 }
 
 //lab5  请补充你在lab5中的代码
+//lab5 function3 2412700 (lab6 compat without COW: 2412712)
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *old = le2vma(le, list_link);
+        struct vma_struct *vma = vma_create(old->vm_start, old->vm_end, old->vm_flags);
+        if (vma == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        insert_vma_struct(to, vma);
+        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0);
+        if (ret != 0)
+        {
+            return ret;
+        }
+    }
+    return 0;
+}
 
 void exit_mmap(struct mm_struct *mm)
 {
