@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run the Lab6 priority user program under Stride and validate CPU shares.
+"""Run the Lab6 priority user program under Stride/CFS and validate CPU shares.
 
-The program forks five children with priorities 1..5. Under Stride their
-accumulated loop counts should be ordered and roughly proportional to their
-priorities, rather than nearly equal as under Round Robin.
+The program forks five children with priorities 1..5. Under Stride and the
+simplified CFS their accumulated loop counts should be ordered and roughly
+proportional to their priorities, rather than nearly equal as under Round
+Robin.
 """
 
 import argparse
@@ -18,12 +19,17 @@ CHILD_RE = re.compile(r"child pid (\d+), acc (\d+), time (\d+)")
 CLASS_RE = re.compile(r"sched class: (\S+)")
 
 
-def run_priority(code_dir: Path, stride: bool, timeout: int) -> str:
-    select = [] if stride else ["USE_STRIDE_SCHED=0"]
-    build = ["make", "-j4", *select]
+def run_priority(code_dir: Path, scheduler: str, timeout: int) -> str:
+    if scheduler == "cfs":
+        select = ["USE_CFS_SCHED=1"]
+    elif scheduler == "rr":
+        select = ["USE_CFS_SCHED=0", "USE_STRIDE_SCHED=0"]
+    else:
+        select = ["USE_CFS_SCHED=0", "USE_STRIDE_SCHED=1"]
+
     subprocess.run(["make", "clean"], cwd=code_dir, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(build, cwd=code_dir, check=True,
+    subprocess.run(["make", "-j4", *select], cwd=code_dir, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     try:
@@ -50,14 +56,14 @@ def pearson(xs, ys):
     return num / (dx * dy) if dx and dy else 0.0
 
 
-def validate(output: str, require_stride: bool) -> bool:
+def validate(output: str, expected_class: str, check_priority: bool) -> bool:
     ok = True
 
     class_match = CLASS_RE.search(output)
     sched_class = class_match.group(1) if class_match else "<missing>"
     print(f"sched class: {sched_class}")
-    if require_stride and sched_class != "stride_scheduler":
-        print("FAIL: expected stride_scheduler")
+    if sched_class != expected_class:
+        print(f"FAIL: expected {expected_class}")
         ok = False
 
     children = {}
@@ -79,7 +85,7 @@ def validate(output: str, require_stride: bool) -> bool:
 
     # Monotonicity is the basic correctness signal for priority scheduling.
     # The Round Robin baseline is intentionally expected to be nearly flat.
-    if require_stride:
+    if check_priority:
         for i in range(1, len(accs)):
             if accs[i] < accs[i - 1]:
                 print(f"FAIL: acc decreased from priority {i} to {i + 1}")
@@ -96,7 +102,7 @@ def validate(output: str, require_stride: bool) -> bool:
     print(f"priority/acc Pearson correlation: {corr:.3f}")
     print(f"acc(priority 5) / acc(priority 1): {ratio:.2f}")
 
-    if require_stride:
+    if check_priority:
         if corr < 0.95:
             print("FAIL: accumulated work is not strongly correlated with priority")
             ok = False
@@ -111,25 +117,37 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rr", action="store_true",
                         help="also run Round Robin as a near-equal baseline")
+    parser.add_argument("--cfs", action="store_true",
+                        help="also run the simplified CFS scheduler")
     parser.add_argument("--timeout", type=int, default=45)
     parser.add_argument("--log", type=Path, default=None,
                         help="write the Stride QEMU output to this file")
+    parser.add_argument("--cfs-log", type=Path, default=None,
+                        help="write the CFS QEMU output to this file")
     args = parser.parse_args()
 
     code_dir = Path(__file__).resolve().parents[2]
 
-    stride_output = run_priority(code_dir, stride=True, timeout=args.timeout)
+    stride_output = run_priority(code_dir, "stride", args.timeout)
     if args.log:
         args.log.parent.mkdir(parents=True, exist_ok=True)
         args.log.write_text(stride_output, encoding="utf-8")
 
     print("=== Stride scheduler ===")
-    ok = validate(stride_output, require_stride=True)
+    ok = validate(stride_output, "stride_scheduler", check_priority=True)
+
+    if args.cfs:
+        cfs_output = run_priority(code_dir, "cfs", args.timeout)
+        if args.cfs_log:
+            args.cfs_log.parent.mkdir(parents=True, exist_ok=True)
+            args.cfs_log.write_text(cfs_output, encoding="utf-8")
+        print("\n=== Simplified CFS scheduler ===")
+        ok = validate(cfs_output, "cfs_scheduler", check_priority=True) and ok
 
     if args.rr:
-        rr_output = run_priority(code_dir, stride=False, timeout=args.timeout)
+        rr_output = run_priority(code_dir, "rr", args.timeout)
         print("\n=== Round Robin baseline ===")
-        validate(rr_output, require_stride=False)
+        validate(rr_output, "RR_scheduler", check_priority=False)
 
     print("\nRESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1

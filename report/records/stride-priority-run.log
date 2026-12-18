@@ -59,14 +59,14 @@ set priority to 2
 set priority to 1
 child pid 3, acc 132000, time 2010
 main: pid 3, acc 132000, time 2010
-child pid 7, acc 456000, time 2010
+child pid 7, acc 460000, time 2020
 child pid 6, acc 384000, time 2020
-child pid 5, acc 308000, time 2020
+child pid 5, acc 308000, time 2030
 child pid 4, acc 232000, time 2030
-main: pid 4, acc 232000, time 2030
-main: pid 5, acc 308000, time 2030
-main: pid 6, acc 384000, time 2030
-main: pid 7, acc 456000, time 2030
+main: pid 4, acc 232000, time 2040
+main: pid 5, acc 308000, time 2040
+main: pid 6, acc 384000, time 2040
+main: pid 7, acc 460000, time 2040
 main: wait pids over
 sched result: 1 2 2 3 3
 all user-mode processes have quit.
