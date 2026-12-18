@@ -7,6 +7,13 @@
 #include <default_sched.h>
 #include <default_sched_cfs.h>
 
+#ifdef SCHED_BENCH
+#include <clock.h>
+//lab6 challenge1 instrumentation 2413318
+// The first workload is the equal-job fairness test. Count worker ticks only.
+static unsigned int window_left = 25;
+#endif
+
 // the list of timer
 static list_entry_t timer_list;
 
@@ -19,6 +26,14 @@ sched_class_enqueue(struct proc_struct *proc)
 {
     if (proc != idleproc)
     {
+#ifdef SCHED_BENCH
+        if (proc->sjf_hint)
+        {
+            proc->bench.queued = ticks;
+            if (!proc->runs)
+                proc->bench.arrival = ticks;
+        }
+#endif
         sched_class->enqueue(rq, proc);
     }
 }
@@ -26,6 +41,19 @@ sched_class_enqueue(struct proc_struct *proc)
 static inline void
 sched_class_dequeue(struct proc_struct *proc)
 {
+#ifdef SCHED_BENCH
+    if (proc->sjf_hint)
+    {
+        unsigned int delay = ticks - proc->bench.queued;
+        proc->bench.wait += delay;
+        if (delay > proc->bench.max_wait)
+            proc->bench.max_wait = delay;
+        if (!proc->runs)
+            proc->bench.first = ticks;
+        if (proc != current)
+            proc->bench.switches++;
+    }
+#endif
     sched_class->dequeue(rq, proc);
 }
 
@@ -39,6 +67,17 @@ void sched_class_proc_tick(struct proc_struct *proc)
 {
     if (proc != idleproc)
     {
+#ifdef SCHED_BENCH
+        if (proc->sjf_hint)
+        {
+            proc->bench.cpu++;
+            if (window_left)
+            {
+                window_left--;
+                proc->bench.window++;
+            }
+        }
+#endif
         sched_class->proc_tick(rq, proc);
     }
     else

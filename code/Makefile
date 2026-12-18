@@ -57,6 +57,10 @@ else ifeq ($(USE_STRIDE_SCHED),1)
 override DEFS += -DUSE_STRIDE_SCHED
 endif
 
+ifeq ($(BENCH),1)
+override DEFS += -DSCHED_BENCH
+endif
+
 CC		:= $(GCCPREFIX)gcc
 CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)

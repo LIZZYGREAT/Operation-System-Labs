@@ -67,6 +67,12 @@ struct proc_struct
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
     uint32_t sjf_hint;  // Relative job length, zero if unknown
     unsigned int mlfq_level;
+#ifdef SCHED_BENCH
+    struct {
+        unsigned int arrival, first, finish, queued, wait, max_wait;
+        unsigned int cpu, window, switches;
+    } bench;
+#endif
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown

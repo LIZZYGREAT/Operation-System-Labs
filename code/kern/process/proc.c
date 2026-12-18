@@ -12,6 +12,9 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <unistd.h>
+#ifdef SCHED_BENCH
+#include <clock.h>
+#endif
 
 /* ------------- process/thread mechanism design&implementation -------------
 (an simplified Linux process/thread mechanism )
@@ -409,6 +412,15 @@ do_wait(int pid, int *code_store)
                 local_intr_restore(intr_flag);
                 return -E_INVAL;
             }
+#ifdef SCHED_BENCH
+            // Report the stored exit timestamp, independent of waitpid order.
+            if (child->sjf_hint)
+                cprintf("JOB %d %u %u %u %u %u %u %u %u %d %u\n",
+                        child->pid, child->sjf_hint, child->bench.arrival,
+                        child->bench.first, child->bench.finish, child->bench.wait,
+                        child->bench.max_wait, child->bench.cpu, child->bench.window,
+                        child->runs, child->bench.switches);
+#endif
             unhash_proc(child);
             remove_links(child);
             local_intr_restore(intr_flag);
@@ -521,6 +533,9 @@ do_exit(int error_code)
         }
     }
 
+#ifdef SCHED_BENCH
+    current->bench.finish = ticks;
+#endif
     current->exit_code = error_code;
     current->state = PROC_ZOMBIE;
     struct proc_struct *parent = current->parent;
@@ -851,6 +866,8 @@ user_main(void *arg)
 {
 #if defined(TEST) && defined(TESTSTART) && defined(TESTSIZE)
     return KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
+#elif defined(SCHED_BENCH)
+    return KERNEL_EXECVE(schedbench);
 #else
     return KERNEL_EXECVE(priority);
 #endif

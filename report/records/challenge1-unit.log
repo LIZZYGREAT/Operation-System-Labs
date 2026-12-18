@@ -1,0 +1,52 @@
+2026-12-18T20:39:03,987007064+08:00
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+riscv64-unknown-elf-gcc (SiFive GCC-Metal 10.2.0-2020.12.8) 10.2.0
+GNU Make 4.3
+QEMU emulator version 4.1.1
+Python 3.12.3
+$ ./tools/tests/run_challenge1.sh
+mlfq_scheduler: RR, budget, demotion, preemption and boost PASS
+fifo_scheduler: ordering, yield, non-preemption and lifecycle PASS
+sjf_scheduler: ordering, yield, non-preemption and lifecycle PASS
+fifo rejects duplicate: PASS
+fifo rejects unqueued: PASS
+sjf rejects duplicate: PASS
+sjf rejects unqueued: PASS
+mlfq rejects duplicate: PASS
+mlfq rejects unqueued: PASS
+$ ./tools/tests/run_stride_unit.sh
+priority 1: picked 1000 (expected ~1000)
+priority 2: picked 2000 (expected ~2000)
+priority 3: picked 3000 (expected ~3000)
+priority 4: picked 4000 (expected ~4000)
+priority 5: picked 5000 (expected ~5000)
+[Test Stride host unit] PASS
+$ ./tools/tests/run_cfs_unit.sh
+weight 1: picked 1000 (expected ~1000)
+weight 2: picked 2000 (expected ~2000)
+weight 3: picked 3000 (expected ~3000)
+weight 4: picked 4000 (expected ~4000)
+weight 5: picked 5000 (expected ~5000)
+[Test CFS host unit] PASS
+$ make print-DEFS
+-DUSE_STRIDE_SCHED
+$ make print-DEFS USE_CFS_SCHED=1
+-DUSE_CFS_SCHED
+$ make print-DEFS USE_STRIDE_SCHED=0
+
+$ make print-DEFS SCHED=rr USE_CFS_SCHED=1
+
+$ make print-DEFS SCHED=fifo
+-DUSE_FIFO_SCHED
+$ make print-DEFS SCHED=sjf
+-DUSE_SJF_SCHED
+$ make print-DEFS SCHED=mlfq
+-DUSE_MLFQ_SCHED
+$ make print-DEFS SCHED=stride
+-DUSE_STRIDE_SCHED
+$ make print-DEFS SCHED=cfs
+-DUSE_CFS_SCHED
+$ make print-DEFS SCHED=unknown
+Makefile:52: *** Unknown SCHED=unknown, expected fifo, sjf, mlfq, rr, stride or cfs.  Stop.
+invalid SCHED rejected: PASS
