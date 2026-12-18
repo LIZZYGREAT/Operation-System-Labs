@@ -14,3 +14,7 @@ Thumbs.db
 *.tmp
 *.swp
 *~
+
+# binary
+code/obj
+code/bin
