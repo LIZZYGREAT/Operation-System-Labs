@@ -19,8 +19,8 @@ CLASS_RE = re.compile(r"sched class: (\S+)")
 
 
 def run_priority(code_dir: Path, stride: bool, timeout: int) -> str:
-    defs = ["DEFS+=-DUSE_STRIDE_SCHED"] if stride else []
-    build = ["make", "-j4", *defs]
+    select = [] if stride else ["USE_STRIDE_SCHED=0"]
+    build = ["make", "-j4", *select]
     subprocess.run(["make", "clean"], cwd=code_dir, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(build, cwd=code_dir, check=True,
@@ -28,7 +28,7 @@ def run_priority(code_dir: Path, stride: bool, timeout: int) -> str:
 
     try:
         proc = subprocess.run(
-            ["timeout", str(timeout), "make", "qemu", *defs],
+            ["timeout", str(timeout), "make", "qemu", *select],
             cwd=code_dir,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

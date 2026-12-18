@@ -32,6 +32,13 @@ HOSTCFLAGS	:= -Wall -O2
 
 GDB		:= $(GCCPREFIX)gdb
 
+# Lab6 scheduler selection: use Stride by default; build with
+# USE_STRIDE_SCHED=0 to fall back to Round Robin.
+USE_STRIDE_SCHED ?= 1
+ifeq ($(USE_STRIDE_SCHED),1)
+override DEFS += -DUSE_STRIDE_SCHED
+endif
+
 CC		:= $(GCCPREFIX)gcc
 CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
