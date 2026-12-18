@@ -102,6 +102,8 @@ alloc_proc(void)
         skew_heap_init(&(proc->lab6_run_pool));
         proc->lab6_stride = 0;
         proc->lab6_priority = 0;
+        //lab6 challenge1 scheduler integration 2413318
+        proc->sjf_hint = 0;
     }
     return proc;
 }
@@ -435,6 +437,13 @@ do_wait(int pid, int *code_store)
 int
 do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
 {
+    return do_fork_with_hint(clone_flags, stack, tf, 0);
+}
+
+//lab6 challenge1 SJF 2413318
+int
+do_fork_with_hint(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf, uint32_t hint)
+{
     int ret = -E_NO_FREE_PROC;
     struct proc_struct *proc;
     bool intr_flag;
@@ -449,6 +458,7 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         return ret;
     }
     proc->parent = current;
+    proc->sjf_hint = hint;
     if ((ret = setup_kstack(proc)) != 0)
     {
         goto bad_fork_cleanup_proc;

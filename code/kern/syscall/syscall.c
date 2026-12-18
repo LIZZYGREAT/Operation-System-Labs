@@ -24,6 +24,13 @@ sys_fork(uint64_t arg[])
 }
 
 static int
+sys_fork_with_hint(uint64_t arg[])
+{
+    struct trapframe *tf = current->tf;
+    return do_fork_with_hint(0, tf->gpr.sp, tf, (uint32_t)arg[0]);
+}
+
+static int
 sys_wait(uint64_t arg[])
 {
     return do_wait((int)arg[0], (int *)arg[1]);
@@ -79,6 +86,7 @@ static int sys_lab6_set_priority(uint64_t arg[]){
 static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
+    [SYS_fork_with_hint]    sys_fork_with_hint,
     [SYS_wait]              sys_wait,
     [SYS_exec]              sys_exec,
     [SYS_yield]             sys_yield,

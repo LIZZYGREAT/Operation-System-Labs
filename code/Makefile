@@ -36,7 +36,20 @@ GDB		:= $(GCCPREFIX)gdb
 # USE_CFS_SCHED=1 for the simplified CFS, or USE_STRIDE_SCHED=0 for RR.
 USE_CFS_SCHED ?= 0
 USE_STRIDE_SCHED ?= 1
-ifeq ($(USE_CFS_SCHED),1)
+# An explicit SCHED overrides the legacy switches. Clean before changing policy.
+ifneq ($(strip $(SCHED)),)
+ifeq ($(SCHED),fifo)
+override DEFS += -DUSE_FIFO_SCHED
+else ifeq ($(SCHED),sjf)
+override DEFS += -DUSE_SJF_SCHED
+else ifeq ($(SCHED),cfs)
+override DEFS += -DUSE_CFS_SCHED
+else ifeq ($(SCHED),stride)
+override DEFS += -DUSE_STRIDE_SCHED
+else ifneq ($(SCHED),rr)
+$(error Unknown SCHED=$(SCHED), expected fifo, sjf, rr, stride or cfs)
+endif
+else ifeq ($(USE_CFS_SCHED),1)
 override DEFS += -DUSE_CFS_SCHED
 else ifeq ($(USE_STRIDE_SCHED),1)
 override DEFS += -DUSE_STRIDE_SCHED

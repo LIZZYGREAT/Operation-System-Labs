@@ -55,7 +55,12 @@ void sched_init(void)
 
 //lab6 sched_class switch macro: 2412712
 //lab6 challenge2 cfs switch macro: 2412700
-#if defined(USE_CFS_SCHED)
+//lab6 challenge1 scheduler integration 2413318
+#if defined(USE_FIFO_SCHED)
+    sched_class = &fifo_sched_class;
+#elif defined(USE_SJF_SCHED)
+    sched_class = &sjf_sched_class;
+#elif defined(USE_CFS_SCHED)
     sched_class = &cfs_sched_class;
 #elif defined(USE_STRIDE_SCHED)
     sched_class = &stride_sched_class;

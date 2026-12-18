@@ -18,6 +18,7 @@ struct proc_struct {
     skew_heap_entry_t lab6_run_pool;
     uint32_t lab6_stride;
     uint32_t lab6_priority;
+    uint32_t sjf_hint;  // Relative job length, zero if unknown
 };
 
 #define le2proc(le, member) to_struct((le), struct proc_struct, member)

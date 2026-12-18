@@ -65,6 +65,7 @@ struct proc_struct
     skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool
     uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
+    uint32_t sjf_hint;  // Relative job length, zero if unknown
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown
@@ -90,6 +91,7 @@ void lab6_set_priority(uint32_t priority);
 
 struct proc_struct *find_proc(int pid);
 int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf);
+int do_fork_with_hint(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf, uint32_t hint);
 int do_exit(int error_code);
 int do_yield(void);
 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size);

@@ -16,6 +16,11 @@ fork(void) {
 }
 
 int
+fork_with_hint(uint32_t hint) {
+    return sys_fork_with_hint(hint);
+}
+
+int
 wait(void) {
     return sys_wait(0, NULL);
 }
