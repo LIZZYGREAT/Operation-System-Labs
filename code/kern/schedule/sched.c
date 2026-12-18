@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#include <default_sched_cfs.h>
 
 // the list of timer
 static list_entry_t timer_list;
@@ -53,7 +54,10 @@ void sched_init(void)
     list_init(&timer_list);
 
 //lab6 sched_class switch macro: 2412712
-#ifdef USE_STRIDE_SCHED
+//lab6 challenge2 cfs switch macro: 2413318
+#if defined(USE_CFS_SCHED)
+    sched_class = &cfs_sched_class;
+#elif defined(USE_STRIDE_SCHED)
     sched_class = &stride_sched_class;
 #else
     sched_class = &default_sched_class;

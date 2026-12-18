@@ -32,10 +32,13 @@ HOSTCFLAGS	:= -Wall -O2
 
 GDB		:= $(GCCPREFIX)gdb
 
-# Lab6 scheduler selection: use Stride by default; build with
-# USE_STRIDE_SCHED=0 to fall back to Round Robin.
+# Lab6 scheduler selection: use Stride by default. Build with
+# USE_CFS_SCHED=1 for the simplified CFS, or USE_STRIDE_SCHED=0 for RR.
+USE_CFS_SCHED ?= 0
 USE_STRIDE_SCHED ?= 1
-ifeq ($(USE_STRIDE_SCHED),1)
+ifeq ($(USE_CFS_SCHED),1)
+override DEFS += -DUSE_CFS_SCHED
+else ifeq ($(USE_STRIDE_SCHED),1)
 override DEFS += -DUSE_STRIDE_SCHED
 endif
 
