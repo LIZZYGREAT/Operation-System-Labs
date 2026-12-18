@@ -54,12 +54,69 @@ test_batch(struct sched_class *sc, const int order[])
     printf("%s: ordering, yield, non-preemption and lifecycle PASS\n", sc->name);
 }
 
+static void
+test_mlfq(void)
+{
+    struct run_queue rq;
+    struct proc_struct a, b;
+    struct sched_class *sc = &mlfq_sched_class;
+    sc->init(&rq);
+    prepare(&a, 99);
+    prepare(&b, 1);
+    assert(!sc->pick_next(&rq) && !rq.proc_num);
+    sc->enqueue(&rq, &a);
+    sc->enqueue(&rq, &b);
+    take(sc, &rq, &a);
+    assert(a.time_slice == 2);
+    sc->proc_tick(&rq, &a);
+    sc->enqueue(&rq, &a);
+    take(sc, &rq, &b);
+    take(sc, &rq, &a);
+    assert(a.time_slice == 1 && !a.need_resched);
+    sc->proc_tick(&rq, &a);
+    assert(a.need_resched && a.mlfq_level == 1);
+    a.need_resched = 0;
+    sc->enqueue(&rq, &a);
+    take(sc, &rq, &a);
+    assert(a.time_slice == 4);
+    sc->enqueue(&rq, &b);
+    sc->proc_tick(&rq, &a);
+    assert(a.need_resched && a.time_slice == 3 && a.mlfq_level == 1);
+    a.need_resched = 0;
+    sc->enqueue(&rq, &a);
+    take(sc, &rq, &b);
+    take(sc, &rq, &a);
+    for (int i = 0; i < 3; i++)
+        sc->proc_tick(&rq, &a);
+    assert(a.need_resched && a.mlfq_level == 2);
+    a.need_resched = 0;
+    sc->enqueue(&rq, &a);
+    take(sc, &rq, &a);
+    assert(a.time_slice == 8);
+    for (int i = 0; i < 8; i++)
+        sc->proc_tick(&rq, &a);
+    assert(a.need_resched && a.mlfq_level == 2);
+    sc->enqueue(&rq, &a);
+    b.mlfq_level = 1;
+    b.time_slice = 3;
+    rq.mlfq_ticks = MLFQ_BOOST_TICKS - 1;
+    sc->proc_tick(&rq, &b);
+    assert(b.need_resched && b.mlfq_level == 0 && b.time_slice == 2);
+    assert(!rq.mlfq_ticks && a.mlfq_level == 0 && a.time_slice == 2);
+    sc->enqueue(&rq, &b);
+    take(sc, &rq, &a);
+    take(sc, &rq, &b);
+    assert(!sc->pick_next(&rq) && !rq.proc_num);
+    printf("mlfq_scheduler: RR, budget, demotion, preemption and boost PASS\n");
+}
+
 int
 main(int argc, char **argv)
 {
     if (argc == 3)
     {
-        struct sched_class *sc = argv[1][0] == 'f' ? &fifo_sched_class : &sjf_sched_class;
+        struct sched_class *sc = argv[1][0] == 'f' ? &fifo_sched_class :
+                                 argv[1][0] == 's' ? &sjf_sched_class : &mlfq_sched_class;
         struct run_queue rq;
         struct proc_struct p;
         prepare(&p, 1);
@@ -71,6 +128,7 @@ main(int argc, char **argv)
         sc->enqueue(&rq, &p);
         return 0;
     }
+    test_mlfq();
     test_batch(&fifo_sched_class, (int[]){0, 1, 2, 3, 4, 5});
     test_batch(&sjf_sched_class, (int[]){2, 3, 1, 5, 0, 4});
     return 0;

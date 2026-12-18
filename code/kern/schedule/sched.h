@@ -6,6 +6,8 @@
 #include <skew_heap.h>
 
 #define MAX_TIME_SLICE 5
+#define MLFQ_LEVELS 3
+#define MLFQ_BOOST_TICKS 50
 
 struct proc_struct;
 
@@ -44,6 +46,8 @@ struct run_queue
     int max_time_slice;
     // For lab6 only
     skew_heap_entry_t *lab6_run_pool;
+    list_entry_t mlfq[MLFQ_LEVELS];
+    unsigned int mlfq_ticks;
 };
 
 void sched_init(void);

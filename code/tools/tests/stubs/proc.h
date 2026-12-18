@@ -19,6 +19,7 @@ struct proc_struct {
     uint32_t lab6_stride;
     uint32_t lab6_priority;
     uint32_t sjf_hint;  // Relative job length, zero if unknown
+    unsigned int mlfq_level;
 };
 
 #define le2proc(le, member) to_struct((le), struct proc_struct, member)

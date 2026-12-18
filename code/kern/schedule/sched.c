@@ -60,6 +60,8 @@ void sched_init(void)
     sched_class = &fifo_sched_class;
 #elif defined(USE_SJF_SCHED)
     sched_class = &sjf_sched_class;
+#elif defined(USE_MLFQ_SCHED)
+    sched_class = &mlfq_sched_class;
 #elif defined(USE_CFS_SCHED)
     sched_class = &cfs_sched_class;
 #elif defined(USE_STRIDE_SCHED)

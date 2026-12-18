@@ -104,6 +104,7 @@ alloc_proc(void)
         proc->lab6_priority = 0;
         //lab6 challenge1 scheduler integration 2413318
         proc->sjf_hint = 0;
+        proc->mlfq_level = 0;
     }
     return proc;
 }

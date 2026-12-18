@@ -66,6 +66,7 @@ struct proc_struct
     uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
     uint32_t sjf_hint;  // Relative job length, zero if unknown
+    unsigned int mlfq_level;
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown
