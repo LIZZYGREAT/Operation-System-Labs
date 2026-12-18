@@ -6,7 +6,7 @@
 
 **操作要求**
 
-只在 `code/kern/schedule/default_sched_stride.c` 中写实现，保留课程标记并将 `YOUR CODE` 替换为学号 `2413318`；不要修改 `sched.c`、`proc.c`、`skew_heap.h` 或队友负责的 `default_sched.c`。另外通过 Makefile 默认定义 `USE_STRIDE_SCHED`，使 `sched_init()` 中既有切换宏选中 `stride_sched_class`。实现应可读、低耦合，只依赖调度框架和斜堆接口。
+只在 `code/kern/schedule/default_sched_stride.c` 中写实现，保留课程标记并将 `YOUR CODE` 替换为学号 `2412700`；不要修改 `sched.c`、`proc.c`、`skew_heap.h` 或队友负责的 `default_sched.c`。另外通过 Makefile 默认定义 `USE_STRIDE_SCHED`，使 `sched_init()` 中既有切换宏选中 `stride_sched_class`。实现应可读、低耦合，只依赖调度框架和斜堆接口。
 
 **输出要求**
 

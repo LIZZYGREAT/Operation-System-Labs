@@ -6,7 +6,7 @@
 #include <default_sched_cfs.h>
 #include <stdio.h>
 
-//lab6 challenge2 2413318
+//lab6 challenge2 2412700
 
 /*
  * Simplified CFS (Completely Fair Scheduler) for ucore's single-hart

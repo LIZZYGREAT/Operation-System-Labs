@@ -54,7 +54,7 @@ void sched_init(void)
     list_init(&timer_list);
 
 //lab6 sched_class switch macro: 2412712
-//lab6 challenge2 cfs switch macro: 2413318
+//lab6 challenge2 cfs switch macro: 2412700
 #if defined(USE_CFS_SCHED)
     sched_class = &cfs_sched_class;
 #elif defined(USE_STRIDE_SCHED)

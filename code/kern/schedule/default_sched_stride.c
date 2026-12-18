@@ -5,7 +5,7 @@
 #include <default_sched.h>
 #include <stdio.h>
 
-//lab6 function3 2413318
+//lab6 function3 2412700
 
 /*
  * Stride scheduling with a skew heap as the run queue.
