@@ -22,7 +22,7 @@ static struct sched_class *sched_class;
 static struct run_queue *rq;
 
 static inline void
-sched_class_enqueue(struct proc_struct *proc)
+sched_class_enqueue(struct proc_struct *proc) //外层封装即可
 {
     if (proc != idleproc)
     {
@@ -95,6 +95,7 @@ void sched_init(void)
 //lab6 sched_class switch macro: 2412712
 //lab6 challenge2 cfs switch macro: 2412700
 //lab6 challenge1 scheduler integration 2413318
+//通过宏定义实现多种调度方案，多态
 #if defined(USE_FIFO_SCHED)
     sched_class = &fifo_sched_class;
 #elif defined(USE_SJF_SCHED)
@@ -139,7 +140,6 @@ void wakeup_proc(struct proc_struct *proc)
     local_intr_restore(intr_flag);
 }
 
-//lab4 请补充你在lab4中的代码
 //lab6 schedule framework compat: 2412712
 void schedule(void)
 {
@@ -148,20 +148,21 @@ void schedule(void)
     local_intr_save(intr_flag);
     {
         current->need_resched = 0;
-        if (current->state == PROC_RUNNABLE)
+        if (current->state == PROC_RUNNABLE) //当前current还为RUNNABLE时，继续加入可调度队列，只要是在running的，那么一定不在running-pool或者链表里面
+        //每次选中一个进行进程执行时都会摘除对应的proc
         {
             sched_class_enqueue(current);
         }
         if ((next = sched_class_pick_next()) != NULL)
         {
-            sched_class_dequeue(next);
+            sched_class_dequeue(next);//从队列里面移除next
         }
         if (next == NULL)
         {
             next = idleproc;
         }
         next->runs++;
-        if (next != current)
+        if (next != current) //如果next == current说明不需要重新调度进行发生上下文切换等
         {
             proc_run(next);
         }

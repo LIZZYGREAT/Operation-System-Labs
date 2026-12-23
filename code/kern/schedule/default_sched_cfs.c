@@ -37,7 +37,7 @@
  * Returns -1 if a is earlier (smaller vruntime), 0 if equal, 1 otherwise.
  */
 static int
-cfs_vruntime_comp_f(void *a, void *b)
+cfs_vruntime_comp_f(void *a, void *b)  //复用stride-compare的逻辑
 {
     struct proc_struct *p = le2proc(a, lab6_run_pool);
     struct proc_struct *q = le2proc(b, lab6_run_pool);
@@ -61,7 +61,7 @@ cfs_vruntime_comp_f(void *a, void *b)
  * so that very large weights still make progress.
  */
 static inline uint32_t
-cfs_tick_charge(struct proc_struct *proc)
+cfs_tick_charge(struct proc_struct *proc)  //cfs的pass的计算
 {
     uint32_t weight = proc->lab6_priority;
     if (weight == 0)
@@ -145,7 +145,7 @@ static void
 cfs_proc_tick(struct run_queue *rq, struct proc_struct *proc)
 {
     /* Charge the current process for one tick of CPU time it just received. */
-    proc->lab6_stride += cfs_tick_charge(proc);
+    proc->lab6_stride += cfs_tick_charge(proc);  //由tick进行 ++ charge
     if (proc->time_slice > 0)
     {
         proc->time_slice--;

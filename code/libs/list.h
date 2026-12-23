@@ -65,7 +65,7 @@ list_add(list_entry_t *listelm, list_entry_t *elm) {
  * */
 static inline void
 list_add_before(list_entry_t *listelm, list_entry_t *elm) {
-    __list_add(elm, listelm->prev, listelm);
+    __list_add(elm, listelm->prev, listelm);  //插入在listelm和listelm之间
 }
 
 /* *
@@ -99,7 +99,7 @@ list_del(list_entry_t *listelm) {
  *
  * Note: list_empty() on @listelm returns true after this.
  * */
-static inline void
+static inline void  //只是从链表上摘除，并没有实际删除掉
 list_del_init(list_entry_t *listelm) {
     list_del(listelm);
     list_init(listelm);

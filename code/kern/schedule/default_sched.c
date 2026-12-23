@@ -17,10 +17,11 @@ static void
 RR_enqueue(struct run_queue *rq, struct proc_struct *proc)
 {
     assert(list_empty(&(proc->run_link)));
-    list_add_before(&(rq->run_list), &(proc->run_link));
+    list_add_before(&(rq->run_list), &(proc->run_link));  //注意由于是双向链表+pick-next所以是add-before
     if (proc->time_slice == 0 || proc->time_slice > rq->max_time_slice)
     {
-        proc->time_slice = rq->max_time_slice;
+        proc->time_slice = rq->max_time_slice; //时间片为0或者超出最大范围了需要进行设置为最大值
+        //如果时间片不为0且处于正常范围内，说明时间片还剩余，进行保留，可能是主动让出CPU进行调度的行为
     }
     proc->rq = rq;
     rq->proc_num++;
@@ -42,7 +43,7 @@ RR_pick_next(struct run_queue *rq)
     {
         return le2proc(le, run_link);
     }
-    return NULL;
+    return NULL; 
 }
 
 static void

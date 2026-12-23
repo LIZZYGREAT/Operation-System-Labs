@@ -3,7 +3,7 @@
 #include <assert.h>
 
 //lab6 challenge1 MLFQ 2413318
-static const int quantum[MLFQ_LEVELS] = {2, 4, 8};
+static const int quantum[MLFQ_LEVELS] = {2, 4, 8};  //3级Level每级有不同长度的时间片，优先级越高，时间片越短。
 
 static void
 mlfq_init(struct run_queue *rq)
@@ -40,12 +40,14 @@ mlfq_pick_next(struct run_queue *rq)
 {
     for (unsigned int i = 0; i < MLFQ_LEVELS; i++)
         if (!list_empty(&rq->mlfq[i]))
-            return le2proc(list_next(&rq->mlfq[i]), run_link);
+            return le2proc(list_next(&rq->mlfq[i]), run_link); //从最高优先级往下找到第一个对象
     return NULL;
 }
 
+//如果不断有新的进程进入最高优先级队列，那么低优先级进程可能长时间无法获得 CPU，来解决饥饿问题。
+//每隔 50 个非空闲 CPU tick 就执行一次优先级提升
 static void
-mlfq_boost(struct run_queue *rq)
+mlfq_boost(struct run_queue *rq)  //周期性提升
 {
     // Visit the top queue first so moved entries are never visited twice.
     for (unsigned int i = 0; i < MLFQ_LEVELS; i++)
@@ -69,9 +71,10 @@ mlfq_boost(struct run_queue *rq)
 static void
 mlfq_proc_tick(struct run_queue *rq, struct proc_struct *proc)
 {
-    if (++rq->mlfq_ticks == MLFQ_BOOST_TICKS)
+    if (++rq->mlfq_ticks == MLFQ_BOOST_TICKS)  //每次都会执行ticks++ (一定会执行++)，而且这个mlfq-ticks不属于某一个proc，而是归rq这个对象的，所以
+    //它类似于一个全局的记录ticks的，只有当等于MLFQ_BOOST_TICKS时，才发生重置。
     {
-        rq->mlfq_ticks = 0;
+        rq->mlfq_ticks = 0;  //先归0
         mlfq_boost(rq);
         proc->mlfq_level = 0;
         proc->time_slice = quantum[0];
@@ -82,13 +85,13 @@ mlfq_proc_tick(struct run_queue *rq, struct proc_struct *proc)
         proc->time_slice--;
     if (proc->time_slice == 0)
     {
-        if (proc->mlfq_level + 1 < MLFQ_LEVELS)
+        if (proc->mlfq_level + 1 < MLFQ_LEVELS)  //时间片耗尽进行升阶
             proc->mlfq_level++;
         proc->need_resched = 1;
         return;
     }
     struct proc_struct *next = mlfq_pick_next(rq);
-    if (next && next->mlfq_level < proc->mlfq_level)
+    if (next && next->mlfq_level < proc->mlfq_level)  //存在比当前优先级更高的，那么当前就中断，去执行优先级更高的进程
         proc->need_resched = 1;
 }
 

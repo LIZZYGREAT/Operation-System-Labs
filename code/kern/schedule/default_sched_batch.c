@@ -29,15 +29,16 @@ batch_dequeue(struct run_queue *rq, struct proc_struct *proc)
 }
 
 static void
-batch_proc_tick(struct run_queue *rq, struct proc_struct *proc)
+batch_proc_tick(struct run_queue *rq, struct proc_struct *proc)  //无需tick时钟
 {
     // Non-preemptive. Preserve explicit yield and other reschedule requests.
+    /*一个进程获得 CPU 后，可以一直运行，直到调用 exit() 结束进程，调用 wait() 等进入阻塞状态，调用 yield() 主动请求重新调度，触发其他已有的重新调度条件。*/
 }
 
 static struct proc_struct *
 fifo_pick_next(struct run_queue *rq)
 {
-    return list_empty(&rq->run_list) ? NULL : le2proc(list_next(&rq->run_list), run_link);
+    return list_empty(&rq->run_list) ? NULL : le2proc(list_next(&rq->run_list), run_link);  //fifo不为空就选下一个即可
 }
 
 struct sched_class fifo_sched_class = {
@@ -50,6 +51,8 @@ struct sched_class fifo_sched_class = {
 };
 
 //lab6 challenge1 SJF 2413318
+//非抢占式 SJF，没有实现基于剩余时间动态选择和抢占的 SRTF
+//进程预计需要运行 10 tick，实际已经运行了 8 tick 后主动让出 CPU ,sfj_hint 不会变成 2。
 static struct proc_struct *
 sjf_pick_next(struct run_queue *rq)
 {
@@ -59,7 +62,7 @@ sjf_pick_next(struct run_queue *rq)
     {
         struct proc_struct *p = le2proc(entry, run_link);
         // Keep arrival order for ties, including jobs with no estimate.
-        if (best == NULL || (p->sjf_hint && (!best->sjf_hint || p->sjf_hint < best->sjf_hint)))
+        if (best == NULL || (p->sjf_hint && (!best->sjf_hint || p->sjf_hint < best->sjf_hint)))  //SJF 每次优先选择预计执行时间(hint)最短的进程。
         {
             best = p;
         }

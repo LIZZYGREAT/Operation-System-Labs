@@ -41,11 +41,11 @@ struct sched_class
 
 struct run_queue
 {
-    list_entry_t run_list;
+    list_entry_t run_list; //用于RR，双向链表即可实现插入和取出头部，注意此处的run_list是entry_t
     unsigned int proc_num;
     int max_time_slice;
     // For lab6 only
-    skew_heap_entry_t *lab6_run_pool;
+    skew_heap_entry_t *lab6_run_pool; //用于Stride，需要维护优先队列实现每次取出根节点(stride最小)
     list_entry_t mlfq[MLFQ_LEVELS];
     unsigned int mlfq_ticks;
 };

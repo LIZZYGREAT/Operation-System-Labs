@@ -20,7 +20,7 @@
  * if |stride_a - stride_b| <= BIG_STRIDE <= 2^31 - 1, the wrapped unsigned
  * difference still has the correct sign when interpreted as int32_t.
  */
-#define BIG_STRIDE 0x7FFFFFFFu
+#define BIG_STRIDE 0x7FFFFFFFu //2^31-1
 
 /*
  * proc_stride_comp_f - compare the strides of two processes in the skew heap
@@ -34,7 +34,9 @@ proc_stride_comp_f(void *a, void *b)
 {
     struct proc_struct *p = le2proc(a, lab6_run_pool);
     struct proc_struct *q = le2proc(b, lab6_run_pool);
-    int32_t diff = (int32_t)(p->lab6_stride - q->lab6_stride);
+    int32_t diff = (int32_t)(p->lab6_stride - q->lab6_stride); //利用uint的范围为0-2^32-1,而int为-2^31 - (2^31-1)
+    //首位为1则为负数
+    //考虑边界情况，此时stride1==stride2,pass1==BIGSTRIDE,pass2==1当发生循环轮转时(MOD), stride1+pass1-UINT_MAX-stride2 == BIG_STRIDE <= 2^31-1 (首位不能为1)
     if (diff > 0)
     {
         return 1;
@@ -106,7 +108,7 @@ stride_enqueue(struct run_queue *rq, struct proc_struct *proc)
     proc->rq = rq;
     rq->lab6_run_pool = skew_heap_insert(rq->lab6_run_pool,
                                          &(proc->lab6_run_pool),
-                                         proc_stride_comp_f);
+                                         proc_stride_comp_f); //提供比较函数，进行实现插入
     rq->proc_num++;
 }
 
@@ -118,7 +120,7 @@ stride_dequeue(struct run_queue *rq, struct proc_struct *proc)
                                          &(proc->lab6_run_pool),
                                          proc_stride_comp_f);
     /* skew_heap_remove leaves stale links in proc->lab6_run_pool. */
-    skew_heap_init(&(proc->lab6_run_pool));
+    skew_heap_init(&(proc->lab6_run_pool));   //init将左右节点，父节点全部设置为NULL
     proc->rq = NULL;
     rq->proc_num--;
 }
@@ -130,9 +132,9 @@ stride_pick_next(struct run_queue *rq)
     {
         return NULL;
     }
-    struct proc_struct *proc = le2proc(rq->lab6_run_pool, lab6_run_pool);
+    struct proc_struct *proc = le2proc(rq->lab6_run_pool, lab6_run_pool);  //取出根节点
     /* Unsigned addition intentionally wraps around; see comparator above. */
-    proc->lab6_stride += stride_pass(proc);
+    proc->lab6_stride += stride_pass(proc);  //问题所在，stride是proc还没实际运行完对应的tick就进行了 +=pass
     return proc;
 }
 
