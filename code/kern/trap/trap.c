@@ -106,7 +106,7 @@ void interrupt_handler(struct trapframe *tf)
         clock_set_next_event();
         ticks++;
         //lab6 function1-2 2412712 update interrupt_handler
-        if (current != NULL)
+        if (current != NULL)  //每次发生时钟中断就要进行proc_tick，之前是每次发生时钟中断就进行need_schedule=1
         {
             sched_class_proc_tick(current);
         }

@@ -39,6 +39,7 @@ struct sched_class
      */
 };
 
+//本质上是一个全局静态的一个记录当前运行proc的情况的一个集合体，包含rr的头部run_list，stride的根节点的skew_heap,mlfq的多层的当前头部，以及mlfq的ticks等信息。
 struct run_queue
 {
     list_entry_t run_list; //用于RR，双向链表即可实现插入和取出头部，注意此处的run_list是entry_t

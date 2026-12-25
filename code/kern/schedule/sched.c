@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
-#include <default_sched_cfs.h>
 
 #ifdef SCHED_BENCH
 #include <clock.h>
@@ -127,7 +126,7 @@ void wakeup_proc(struct proc_struct *proc)
         {
             proc->state = PROC_RUNNABLE;
             proc->wait_state = 0;
-            if (proc != current)
+            if (proc != current)  //这很重要，对于唤醒的进程要及时进行入队，否则就被丢掉了（）
             {
                 sched_class_enqueue(proc);
             }

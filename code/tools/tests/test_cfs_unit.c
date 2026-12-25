@@ -9,7 +9,7 @@
 #include <skew_heap.h>
 #include <sched.h>
 #include <proc.h>
-#include <default_sched_cfs.h>
+#include <default_sched.h>
 #include <assert.h>
 
 static int

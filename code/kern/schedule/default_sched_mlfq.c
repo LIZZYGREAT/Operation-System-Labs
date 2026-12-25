@@ -61,8 +61,8 @@ mlfq_boost(struct run_queue *rq)  //周期性提升
             p->time_slice = quantum[0];
             if (i != 0)
             {
-                list_del(entry);
-                list_add_before(&rq->mlfq[0], entry);
+                list_del(entry); //如果不是在最顶层则删除在原队列的对象
+                list_add_before(&rq->mlfq[0], entry);//加入到最顶层
             }
         }
     }
@@ -76,7 +76,8 @@ mlfq_proc_tick(struct run_queue *rq, struct proc_struct *proc)
     {
         rq->mlfq_ticks = 0;  //先归0
         mlfq_boost(rq);
-        proc->mlfq_level = 0;
+        proc->mlfq_level = 0;  //因为当前proc已经被摘除了，所以还需要单独对当前的proc进行boost，由于当前的proc大概率依然会是RUNNABLE
+        //所以后续schedule()还是会调用endeque函数加入当前的proc
         proc->time_slice = quantum[0];
         proc->need_resched = 1;
         return;
@@ -90,6 +91,7 @@ mlfq_proc_tick(struct run_queue *rq, struct proc_struct *proc)
         proc->need_resched = 1;
         return;
     }
+    //与其他类型的proc_tick不一样，其他的不会进行主动让出，而对于mlfq的实现时，当存在更高优先级的就会进行切换
     struct proc_struct *next = mlfq_pick_next(rq);
     if (next && next->mlfq_level < proc->mlfq_level)  //存在比当前优先级更高的，那么当前就中断，去执行优先级更高的进程
         proc->need_resched = 1;

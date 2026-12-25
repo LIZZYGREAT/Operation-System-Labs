@@ -959,12 +959,12 @@ proc_run(struct proc_struct *proc)
     bool intr_flag;
     local_intr_save(intr_flag);
     struct proc_struct *prev = current;
-    current = proc;
+    current = proc;  //进行正式的切换current指向的proc
 
     uintptr_t satp_value = ((uintptr_t)SATP_MODE_SV39 << 60) |
-                           (proc->pgdir >> RISCV_PGSHIFT);
-    write_csr(satp, satp_value);
+                           (proc->pgdir >> RISCV_PGSHIFT);  //修改satp寄存器值
+    write_csr(satp, satp_value); //通过write_csr进行写入状态管理寄存器
     flush_tlb();
-    switch_to(&prev->context, &proc->context);
+    switch_to(&prev->context, &proc->context); //上下文切换
     local_intr_restore(intr_flag);
 }

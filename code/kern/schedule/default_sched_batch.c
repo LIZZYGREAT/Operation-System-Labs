@@ -3,6 +3,13 @@
 #include <assert.h>
 
 //lab6 challenge1 FIFO 2413318
+//非抢占式sfj最短工作优先，算法优化空间：
+//这种算法按道理不会被ticks打断(首先就没有计算ticks)
+//作业长度估计	依赖用户预先提供固定的 sjf_hint
+//剩余工作量	进程执行之后不更新 （动态更新进度，在proc里面引入新变量即可，estimated_ticks,remaining_ticks,executed_ticks）
+//动态更新是指，如果发生比如IO操作，或者主动让出时，可以进行动态更新remaining-ticks
+//最短作业选择	每次遍历整个运行队列 (可以复用skew_heap)
+//还可以实现抢占式SRTJ
 static void
 batch_init(struct run_queue *rq)
 {

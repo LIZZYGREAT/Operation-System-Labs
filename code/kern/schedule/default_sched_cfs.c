@@ -3,7 +3,6 @@
 #include <proc.h>
 #include <assert.h>
 #include <default_sched.h>
-#include <default_sched_cfs.h>
 #include <stdio.h>
 
 //lab6 challenge2 2412700
@@ -36,6 +35,11 @@
  * cfs_vruntime_comp_f - compare the vruntimes of two processes in the heap
  * Returns -1 if a is earlier (smaller vruntime), 0 if equal, 1 otherwise.
  */
+
+//进一步优化方案：通过rq进行维护
+//uint64_t min_vruntime;
+//uint64_t total_weight; 实现根据权重动态分片
+//
 static int
 cfs_vruntime_comp_f(void *a, void *b)  //复用stride-compare的逻辑
 {
@@ -104,7 +108,10 @@ cfs_enqueue(struct run_queue *rq, struct proc_struct *proc)
      */
     if (rq->lab6_run_pool == NULL)
     {
-        proc->lab6_stride = 0;
+        proc->lab6_stride = 0;  //这里存在一点问题，如果run_pool为空就把vruntime设置为0，那么对于已经跑了很久的但是此刻是
+        //未运行状态比如sleeping之类的进程不公平，这些进程再次入队时比新到的proc远远更大。
+        //可以通过rq进行维护min_vruntime，实现创建新进程时：proc->vruntime = rq->min_vruntime;
+        //然后同时考虑当前运行进程的 vruntime，与就绪队列中最小的 vruntime，即堆顶的值 进行更新min_vruntime, min_vruntime = max(min_vruntime, candidate)
     }
 
     if (proc->time_slice == 0 || proc->time_slice > rq->max_time_slice)

@@ -35,8 +35,6 @@ proc_stride_comp_f(void *a, void *b)
     struct proc_struct *p = le2proc(a, lab6_run_pool);
     struct proc_struct *q = le2proc(b, lab6_run_pool);
     int32_t diff = (int32_t)(p->lab6_stride - q->lab6_stride); //利用uint的范围为0-2^32-1,而int为-2^31 - (2^31-1)
-    //首位为1则为负数
-    //考虑边界情况，此时stride1==stride2,pass1==BIGSTRIDE,pass2==1当发生循环轮转时(MOD), stride1+pass1-UINT_MAX-stride2 == BIG_STRIDE <= 2^31-1 (首位不能为1)
     if (diff > 0)
     {
         return 1;
@@ -88,6 +86,7 @@ stride_enqueue(struct run_queue *rq, struct proc_struct *proc)
            proc->lab6_run_pool.left == NULL &&
            proc->lab6_run_pool.right == NULL);
     assert(proc->rq == NULL);
+    //从这里的assert就能推断出来，一个没有插入pool或者任何运行队列之类的proc，是不会拥有rq的，每次加入需要进行赋值，每次拿出需要进行init设为空。
 
     /* Normalize a zero priority as soon as the process becomes runnable. */
     if (proc->lab6_priority == 0)
@@ -105,23 +104,23 @@ stride_enqueue(struct run_queue *rq, struct proc_struct *proc)
     {
         proc->time_slice = rq->max_time_slice;
     }
-    proc->rq = rq;
+    proc->rq = rq;   //关键赋值点
     rq->lab6_run_pool = skew_heap_insert(rq->lab6_run_pool,
                                          &(proc->lab6_run_pool),
                                          proc_stride_comp_f); //提供比较函数，进行实现插入
-    rq->proc_num++;
+    rq->proc_num++; //rq的proc_num的变量也表明了，是加入进入rq的proc_num，那么只有这些proc才能拥有rq
 }
 
 static void
-stride_dequeue(struct run_queue *rq, struct proc_struct *proc)
+stride_dequeue(struct run_queue *rq, struct proc_struct *proc)  //摘除需要传入*proc也是有原因的，因为不总是一定只可以摘除根节点
 {
     assert(proc->rq == rq && rq->lab6_run_pool != NULL);
     rq->lab6_run_pool = skew_heap_remove(rq->lab6_run_pool,
                                          &(proc->lab6_run_pool),
                                          proc_stride_comp_f);
     /* skew_heap_remove leaves stale links in proc->lab6_run_pool. */
-    skew_heap_init(&(proc->lab6_run_pool));   //init将左右节点，父节点全部设置为NULL
-    proc->rq = NULL;
+    skew_heap_init(&(proc->lab6_run_pool));   //摘下来的时候就需要进行init将左右节点，父节点全部设置为NULL
+    proc->rq = NULL;  //只有当该proc是Runnable并插入对应的池子的proc才会提供给他rq，否则所有proc都掌握着可以修改rq的机会，这肯定是不可行的。
     rq->proc_num--;
 }
 
