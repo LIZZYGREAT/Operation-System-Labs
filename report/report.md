@@ -118,7 +118,7 @@ void interrupt_handler(struct trapframe *tf);                     // code/kern/t
 
 #### 最终提示词
 
-本模块对应的完整四段式提示词保存于仓库 `report/prompt/` 目录，正文中不再重复粘贴，直接引用如下：[前置准备与历史代码补全提示词](prompt/prompt_ziqiu_prep.md) · [模块一任务一与任务二提示词](prompt/prompt_ziqiu_m1.md)。
+本模块的两组四段式提示词见[前置准备与历史代码补全提示词](prompt.md#prep) · [模块一任务一与任务二提示词](prompt.md#framework)。
 
 #### 实现迭代过程
 
@@ -153,7 +153,7 @@ struct sched_class default_sched_class;                                       //
 
 #### 最终提示词
 
-本模块使用的完整提示词见 [模块二 Round Robin 调度算法提示词](prompt/prompt_ziqiu_m2.md)。
+本模块使用的完整提示词见 [模块二 Round Robin 调度算法提示词](prompt.md#rr)。
 
 #### 实现迭代与运行现象
 
@@ -188,7 +188,7 @@ struct sched_class stride_sched_class;                                          
 
 #### 最终提示词
 
-本模块使用的完整提示词见 [模块三 Stride 调度算法提示词](prompt/prompt_wenjie_stride.md)。提示词在规格部分重点限定了四项核心约束：其一是明确步长计算常数 `BIG_STRIDE = 0x7FFFFFFFu` 及优先级 0 归一化为 1、步进值下限为 1 的边界规则；其二是要求采用 `skew_heap.h` 组织 `rq->lab6_run_pool` 并在 `stride_dequeue()` 移出节点后彻底重置节点指针与 `proc->rq = NULL`，防止残留指针破坏后续入队；其三是明确规定比较器 `proc_stride_comp_f()` 使用 32 位有符号差值 `(int32_t)(p->lab6_stride - q->lab6_stride)` 解决无符号整数溢出回绕；其四是对齐 `sched_class` 接口、时间片重置及评分测试的命名与状态断言。
+本模块使用的完整提示词见 [模块三 Stride 调度算法提示词](prompt.md#stride)。提示词在规格部分重点限定了四项核心约束：其一是明确步长计算常数 `BIG_STRIDE = 0x7FFFFFFFu` 及优先级 0 归一化为 1、步进值下限为 1 的边界规则；其二是要求采用 `skew_heap.h` 组织 `rq->lab6_run_pool` 并在 `stride_dequeue()` 移出节点后彻底重置节点指针与 `proc->rq = NULL`，防止残留指针破坏后续入队；其三是明确规定比较器 `proc_stride_comp_f()` 使用 32 位有符号差值 `(int32_t)(p->lab6_stride - q->lab6_stride)` 解决无符号整数溢出回绕；其四是对齐 `sched_class` 接口、时间片重置及评分测试的命名与状态断言。
 
 #### 实现迭代过程
 
@@ -210,7 +210,7 @@ MLFQ 位于 `code/kern/schedule/default_sched_mlfq.c`，在 `struct run_queue` �
 
 #### 最终提示词
 
-本模块使用的五组完整四段式提示词见 [Challenge 1 提示词](prompt/prompt_yuhang_challenge1.md)，依次覆盖 FIFO 与 SJF 队列、长度提示传递、MLFQ 反馈队列、调度框架集成以及六策略定量评测基准。
+本模块使用的五组完整四段式提示词见 [Challenge 1 提示词](prompt.md#task-c)，依次覆盖 FIFO 与 SJF 队列、长度提示传递、MLFQ 反馈队列、调度框架集成以及六策略定量评测基准。
 
 #### 实现迭代与实验设计
 
@@ -260,7 +260,7 @@ struct sched_class cfs_sched_class;                                           //
 
 #### 最终提示词
 
-本模块使用的完整提示词见 [Challenge 2 简化版 CFS 调度算法提示词](prompt/prompt_wenjie_cfs.md)，重点限定了复用斜堆节点与已有 PCB 字段、按实际时钟节拍计费以及 32 位有符号回绕比较规则。
+本模块使用的完整提示词见 [Challenge 2 简化版 CFS 调度算法提示词](prompt.md#cfs)，重点限定了复用斜堆节点与已有 PCB 字段、按实际时钟节拍计费以及 32 位有符号回绕比较规则。
 
 #### 验证与对比结果
 
@@ -442,8 +442,8 @@ make clean && QEMU=~/build/qemu-4.1.1/riscv64-softmmu/qemu-system-riscv64 make S
 
 | 材料类别 | 文件链接 | 说明 |
 |---|---|---|
-| 个人提示词（王子楸） | [前置回填提示词](prompt/prompt_ziqiu_prep.md) · [模块一提示词](prompt/prompt_ziqiu_m1.md) · [模块二提示词](prompt/prompt_ziqiu_m2.md) | 历史代码回填、PCB 与时钟中断更新、Round Robin 算法 |
-| 个人提示词（甘文杰） | [模块三 Stride 提示词](prompt/prompt_wenjie_stride.md) · [Challenge 2 CFS 提示词](prompt/prompt_wenjie_cfs.md) | Stride 调度与简化版 CFS 调度实现 |
-| 个人提示词（向宇航） | [Challenge 1 提示词](prompt/prompt_yuhang_challenge1.md) | FIFO、SJF、MLFQ 及六算法基准评测五组提示词 |
+| 个人提示词（王子楸） | [前置回填提示词](prompt.md#prep) · [模块一提示词](prompt.md#framework) · [模块二提示词](prompt.md#rr) | 历史代码回填、PCB 与时钟中断更新、Round Robin 算法 |
+| 个人提示词（甘文杰） | [模块三 Stride 提示词](prompt.md#stride) · [Challenge 2 CFS 提示词](prompt.md#cfs) | Stride 调度与简化版 CFS 调度实现 |
+| 个人提示词（向宇航） | [Challenge 1 提示词](prompt.md#task-c) | FIFO、SJF、MLFQ 及六算法基准评测五组提示词 |
 | 成员分报告与记录 | [任务 B 报告（Stride 与 CFS）](records/b-stride-cfs-report.md) · [Challenge 1 评测报告](records/c-challenge1-report.md) | 详细实现笔记、主机测试说明与复现命令 |
 | 原始日志与评测数据 | [make-grade.log](records/make-grade.log) · [stride-cfs-rr-priority.log](records/stride-cfs-rr-priority.log) · [challenge1-summary.csv](records/challenge1-summary.csv) · [challenge1-results.csv](records/challenge1-results.csv) | 课程评分日志、优先级比例对比日志与 18 轮定量评测原始数据 |

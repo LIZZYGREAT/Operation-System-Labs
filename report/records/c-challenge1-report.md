@@ -2,7 +2,7 @@
 
 向宇航（2413318） · 2026-12-18（北京时间） · 个人任务 · Codex 辅助
 
-[五组四段式 Prompt](../prompt/prompt_yuhang_challenge1.md) · [主机测试与环境](challenge1-unit.log) · [课程评分](challenge1-grade.log) · [QEMU 日志](challenge1-qemu.log) · [逐进程数据](challenge1-results.csv) · [三轮统计](challenge1-summary.csv)
+[五组四段式 Prompt](../prompt.md#task-c) · [主机测试与环境](challenge1-unit.log) · [课程评分](challenge1-grade.log) · [QEMU 日志](challenge1-qemu.log) · [逐进程数据](challenge1-results.csv) · [三轮统计](challenge1-summary.csv)
 
 ## 一、问题与结论
 
@@ -166,7 +166,7 @@ SJF 全组平均响应 34.1 ms，长作业单独看却要等 196.7 ms。第一�
 
 ### 提示词与问题定位
 
-[个人 Prompt](../prompt/prompt_yuhang_challenge1.md) 分为队列、提示传递、反馈队列、框架、评测五项。`RELY` 限定真实接口，`GUARANTEE` 区分用户与内核中的同名函数，`SPECIFICATION` 把“按短作业优先”和“尽快响应”拆成首次入队时序、平局顺序、预算与可观测指标。
+[个人 Prompt](../prompt.md#task-c) 分为队列、提示传递、反馈队列、框架、评测五项。`RELY` 限定真实接口，`GUARANTEE` 区分用户与内核中的同名函数，`SPECIFICATION` 把“按短作业优先”和“尽快响应”拆成首次入队时序、平局顺序、预算与可观测指标。
 
 1. **统一截止时间使工作量失衡。** 首轮用原 `priority` 程序验证非抢占策略，FIFO 的首个子进程完成 4,704,000 次累计，其余各 4,000 次。检查源码发现所有任务共享启动以来 2,000 ms 的截止时间，后启动的任务首次检查时就可能超时。保留原程序用于课程测试，横向评测改用固定计算量。
 2. **生产者得不到调度。** 初版分批场景由普通父进程补充任务。SJF 下第一批短作业结束后，带提示的长任务仍排在没有提示的父进程之前，后续批次要等长任务结束。改为提示为 1 的独立生产者，统计排除它。正式第一轮 SJF 的四批首个短任务分别在 tick 175、180、185、190 到达，长任务在 194 首次运行。修正后的负载确实能产生连续短作业竞争。
