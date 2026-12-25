@@ -406,11 +406,13 @@ make clean && QEMU=~/build/qemu-4.1.1/riscv64-softmmu/qemu-system-riscv64 make S
 
 ![简化版 CFS 调度器 QEMU 运行结果](./images/04-cfs-qemu.png)
 
-以下两张截图则展示了 Challenge 1 的主机侧单元测试、课程评分回归以及 SJF 第一轮在等长与长任务先到场景中的串口执行记录，全部断言与恒等式校验均通过，证实了 Challenge 1 新增的 FIFO、SJF、MLFQ 调度算法以及定量评测基准实现正确。
+2026 年 12 月 25 日复测时，FIFO、SJF 和 MLFQ 的主机单元测试全部通过，课程评分为 60/60。SJF 在 QEMU 中完成了四组负载，输出了 `init check memory pass.`。以下三张为本次复测的终端截图，定量统计仍采用 12 月 18 日的原始数据。
 
-![Challenge 1 主机测试与课程评分日志](./images/challenge1-grade.png)
+![Challenge 1 主机单元测试](./images/challenge1-unit.png)
 
-![Challenge 1 QEMU 第一轮 SJF 串口日志节选](./images/challenge1-qemu.png)
+![课程评分 make grade](./images/challenge1-grade.png)
+
+![SJF 在 QEMU 中运行四组负载](./images/challenge1-qemu.png)
 
 ---
 

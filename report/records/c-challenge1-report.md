@@ -121,7 +121,7 @@ RR、Stride 与简化 CFS 在窗口内均分 CPU。FIFO 和 SJF 对相同长度�
 | Stride | 87.3 [82.0–90.0] | 241.3 [234.0–246.0] | 140.7 | 173.3 | 9.62 | 13.0 | 9.0 |
 | CFS | 79.3 [58.0–94.0] | 264.7 [244.0–300.0] | 159.3 | 176.7 | 9.20 | 13.3 | 9.3 |
 
-SJF 第一轮按 4、8、12、16、60 的顺序开始，见下方截图中各 JOB 的 first 字段。FIFO 第一项耗时较长，其后的任务整体延迟。MLFQ 允许五个任务较早获得 CPU，不过较长任务需要多次排队。六种策略吞吐在 9.2 至 9.8 个任务/秒之间，不能仅凭吞吐判断用户感受到的延迟。
+SJF 第一轮按 4、8、12、16、60 的顺序开始。复测截图中这五个任务的 `first` 字段依次为 61、63、67、73、81 tick，顺序一致。FIFO 第一项耗时较长，其后的任务整体延迟。MLFQ 允许五个任务较早获得 CPU，不过较长任务需要多次排队。六种策略吞吐在 9.2 至 9.8 个任务/秒之间，不能仅凭吞吐判断用户感受到的延迟。
 
 ### 主动让出与 CPU 任务混合
 
@@ -179,11 +179,13 @@ SJF 全组平均响应 34.1 ms，长作业单独看却要等 196.7 ms。第一�
 - [原版评分](challenge1-grade.log) 输出 `Total Score: 60/60`。普通构建复测确认 `stride_scheduler` 和 `priority`。现有 `user/testbss.c` 中的越界访问测试仍会触发 GCC 数组越界警告，未修改该用例。
 - [QEMU 原始输出](challenge1-qemu.log) 最后有 `kernel panic ... initproc exit.`。既有 `init_main` 在全部用户进程回收、页数和内核分配量校验成功后返回，`do_exit` 禁止 initproc 退出。脚本仅接受正常回收、`init check memory pass.` 和这一条既有终止信息同时满足的运行。其他 panic、缺失记录或超时残缺输出会失败。
 
-下图是对保存的真实日志节选进行排版后的浏览器截图。第一张包含主机测试与完整课程评分，第二张截取 SJF 第一轮的等长、混合场景及结束状态。
+2026 年 12 月 25 日复测时，FIFO、SJF 和 MLFQ 的主机单元测试全部通过，课程评分为 60/60。SJF 在 QEMU 中完成了四组负载，输出了 `init check memory pass.`。以下三张为本次复测的终端截图，定量统计仍采用 12 月 18 日的原始数据。
 
-![主机测试与课程评分日志](../images/challenge1-grade.png)
+![Challenge 1 主机单元测试](../images/challenge1-unit.png)
 
-![QEMU 第一轮 SJF 串口日志节选](../images/challenge1-qemu.png)
+![课程评分 make grade](../images/challenge1-grade.png)
+
+![SJF 在 QEMU 中运行四组负载](../images/challenge1-qemu.png)
 
 ## 六、复现
 
